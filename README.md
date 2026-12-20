@@ -74,7 +74,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **RFID** | Read, clone, and write Bambu Lab MIFARE Classic 1K spool tags; read TigerTag, OpenSpool, OpenTag3D, SpoolEase NTAG formats; **create** TigerTag, OpenSpool, and OpenTag3D tags with interactive material/colour/temperature picker |
 | **Magic card support** | Gen1A (0x40/0x43 backdoor), Gen2 (CUID/FUID implicit), Gen3 (APDU), Gen4 (GTU/GDM CF-command) |
 | **Key derivation** | HKDF-SHA256 with Bambu Lab salt — no hardcoded keys |
-| **Touch UI** | SpoolBuddy-style dark 800×480 interface: 40 px header with wordmark, 28 px title bar, live status strip, 48 px bottom navigation (Menu / Write / System), dark cards, green accents and FreeSans fonts |
+| **Touch UI** | SpoolBuddy-style dark 800×480 interface: 40 px header with wordmark, 28 px title bar, live status strip, 48 px bottom navigation (Menu / Read / Clone / Write / Tool / System), dark cards, green accents and FreeSans fonts |
 | **Web UI** | Modern German React/Vite UI (Übersicht, Lokale Bibliothek, GitHub-Bibliothek, BambuMan, System, Firmware, Konfiguration) embedded as gzip assets; live status rail, demo mode (`?demo=1`), responsive |
 | **GitHub browser** | Browse & download dump files on-device via touch |
 | **OTA updates** | Check & flash latest release from GitHub with live progress bar |
@@ -177,7 +177,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 
 ## Touch UI
 
-The 800×480 touchscreen uses the same dark SpoolBuddy-style layout as BambuTagger-Console: a 40 px header with the BambuTagger wordmark, centered "BambuTagger Touch" title and WiFi status icon; a 28 px title bar with the green screen title; a live status strip; and a 48 px bottom navigation for **Menu**, **Write** and **System**. Content is drawn on `#1A1A1A` with `#2D2D2D` cards, `#3D3D3D` borders, `#00C64D` green accents and FreeSans fonts.
+The 800×480 touchscreen uses the same dark SpoolBuddy-style layout as BambuTagger-Console: a 40 px header with the BambuTagger wordmark, centered "BambuTagger Touch" title and WiFi status icon; a 28 px title bar with the green screen title; a live status strip; and a 48 px bottom navigation for **Menu**, **Read**, **Clone**, **Write**, **Tool** and **System**. Content is drawn on `#1A1A1A` with `#2D2D2D` cards, `#3D3D3D` borders, `#00C64D` green accents and FreeSans fonts.
 
 ### Navigation
 
@@ -186,7 +186,7 @@ All interaction is via tap:
 - **Tap a card or button** to select an action
 - **Tap a list row** in any browser (GitHub, BambuMan, FAT) to navigate into a folder or select a file
 - **Tap the header** (top 40 px) on any screen to return instantly to the main menu
-- **Tap the bottom navigation** to switch between **Menu**, **Write** (Write Tag menu) and **System** at any time
+- **Tap the bottom navigation** to switch directly between **Menu**, **Read**, **Clone**, **Write** (Write Tag menu), **Tool** (Tag Tool) and **System** at any time
 - **Tap `< BACK`** in GitHub, BambuMan, or FAT sub-directories to go up one level
 - **Swipe vertically** or **tap the scrollbar** to scroll lists; tap above/below the thumb to jump
 
@@ -201,6 +201,53 @@ All interaction is via tap:
 - The BambuMan Library shows two side-by-side buttons at the top level: **Sync Catalog** (quick, central-directory only) and **Full Download** (extracts all data.bin files to FAT)
 - Long operations (OTA, downloads, BambuMan sync, writes, deletes) use card-based progress screens with green progress bars
 - List scrollbars are compact 10 px tracks with green thumbs; swipe or tap the scrollbar to navigate long lists
+
+### Display Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/display/menu.png"><img src="docs/images/display/menu.png" alt="BambuTagger-Touch display main menu with six-tab bottom navigation: Menu, Read, Clone, Write, Tool, System" width="380"></a><br>
+      <sub><b>Menu</b> — 2×4 card grid with Write Tag highlighted and six-tab bottom navigation</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/display/tag-info.png"><img src="docs/images/display/tag-info.png" alt="BambuTagger-Touch display Tag Info screen with filament info card, colour swatch and hex code" width="380"></a><br>
+      <sub><b>Tag Info</b> — filament details, colour swatch, hex code and source for the last read tag</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/display/github-library.png"><img src="docs/images/display/github-library.png" alt="BambuTagger-Touch display GitHub Library browser with repository caption, list rows and green scrollbar" width="380"></a><br>
+      <sub><b>GitHub Library</b> — on-device GitHub repository browser with list rows and scrollbar</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/display/bambuman-library.png"><img src="docs/images/display/bambuman-library.png" alt="BambuTagger-Touch display BambuMan catalog with Sync Catalog and Full Download buttons and material list" width="380"></a><br>
+      <sub><b>BambuMan Library</b> — catalog sync buttons and Material → Type → Color → UID hierarchy</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/display/write-menu.png"><img src="docs/images/display/write-menu.png" alt="BambuTagger-Touch display Write Tag menu with Write Bambu Tag, Create TigerTag, Create OpenSpool and Create OpenTag3D buttons" width="380"></a><br>
+      <sub><b>Write Tag</b> — dump writer and NTAG tag creators (TigerTag, OpenSpool, OpenTag3D)</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/display/color-picker.png"><img src="docs/images/display/color-picker.png" alt="BambuTagger-Touch display colour picker with 12 preset colour swatches and green selection ring" width="380"></a><br>
+      <sub><b>Select Color</b> — 12 preset colour swatches for NTAG tag creation</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/display/write-progress.png"><img src="docs/images/display/write-progress.png" alt="BambuTagger-Touch display write progress card with sector counter, green progress bar and percentage" width="380"></a><br>
+      <sub><b>Write Progress</b> — sector counter, green progress bar and percentage while writing a tag</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/display/system.png"><img src="docs/images/display/system.png" alt="BambuTagger-Touch display System screen with Network and Device cards, Delete All Tags button and System status strip" width="380"></a><br>
+      <sub><b>System</b> — network and device cards, FAT usage, tag dump count and Delete All Tags</sub>
+    </td>
+  </tr>
+</table>
+
+Display screenshots show the 800×480 on-device UI layout (demo data); the firmware draws the live screens with FreeSans fonts on the Guition JC8048W550.
 
 ### Menu sections
 
