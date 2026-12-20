@@ -6,21 +6,21 @@
 
 <p align="center">
   <strong>Read, clone and write Bambu Lab filament spool RFID tags</strong><br>
-  Guition JC8048W550 5″ 800×480 touch UI · RC522 RFID · built-in web library manager
+  Guition JC8048W550 5″ 800×480 touch UI · RC522 RFID · embedded React/Vite web UI
 </p>
 
 <p align="center">
   <a href="https://www.bambutagger.de"><img alt="BambuTagger" src="https://img.shields.io/badge/BambuTagger-Project-00C64D?style=flat-square"></a>
   <img alt="Platform" src="https://img.shields.io/badge/Platform-ESP32--S3-2D2D2D?style=flat-square">
   <img alt="Framework" src="https://img.shields.io/badge/Framework-Arduino-2D2D2D?style=flat-square">
-  <img alt="Web UI" src="https://img.shields.io/badge/Web_UI-Embedded_HTML-E34F26?style=flat-square">
+  <img alt="Web UI" src="https://img.shields.io/badge/Web_UI-React_%2B_Vite-61DAFB?style=flat-square">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square"></a>
   <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/local-library.png"><img src="docs/screenshots/local-library.png" alt="BambuTagger-Touch Local Library web UI with upload area, folders and stored tag files" width="640"></a><br>
-  <sub><b>Web UI · Local Library</b> — upload, browse and write tags from the local FAT library (example data).</sub>
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger-Touch web UI overview with live status rail, storage tiles, last read tag details and quick links" width="760"></a><br>
+  <sub><b>Web UI · Übersicht</b> — live status rail, storage tiles, last read tag details and quick links (Demo-Modus).</sub>
 </p>
 
 > [!NOTE]
@@ -33,33 +33,37 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/screenshots/bambuman-library.png"><img src="docs/screenshots/bambuman-library.png" alt="BambuMan Library web UI with catalog search results and fetch-by-UID form" width="380"></a><br>
-      <sub><b>BambuMan Library</b> — sync catalog, search by material or colour, download and write tags</sub>
+      <a href="docs/screenshots/local-library.png"><img src="docs/screenshots/local-library.png" alt="Lokale Bibliothek web UI with upload area, FAT folders and stored tag files" width="380"></a><br>
+      <sub><b>Lokale Bibliothek</b> — .bin-Dumps hochladen, im FAT-Speicher browsen und direkt auf Tags schreiben</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/screenshots/github-library.png"><img src="docs/screenshots/github-library.png" alt="GitHub Library web UI browsing repository folders and tag files" width="380"></a><br>
-      <sub><b>GitHub Library</b> — browse the Bambu Lab RFID Library and download dump files to FAT</sub>
+      <a href="docs/screenshots/github-library.png"><img src="docs/screenshots/github-library.png" alt="GitHub-Bibliothek web UI browsing repository folders and tag files with download buttons" width="380"></a><br>
+      <sub><b>GitHub-Bibliothek</b> — Bambu-Lab-RFID-Library durchsuchen und Dumps in den FAT-Speicher laden</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/screenshots/system.png"><img src="docs/screenshots/system.png" alt="System tab with device status, memory, FAT usage and last read tag details" width="380"></a><br>
-      <sub><b>System &amp; last read tag</b> — WiFi, IP, heap, FAT usage, tag dumps and last read tag details</sub>
+      <a href="docs/screenshots/bambuman-library.png"><img src="docs/screenshots/bambuman-library.png" alt="BambuMan web UI with catalog search, filter and fetch-by-UID form" width="380"></a><br>
+      <sub><b>BambuMan</b> — Community-Katalog synchronisieren, nach Material/Farbe suchen und Dumps per UID laden</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/screenshots/ota.png"><img src="docs/screenshots/ota.png" alt="OTA Update tab with firmware versions and update check" width="380"></a><br>
-      <sub><b>OTA Update</b> — check GitHub releases and flash firmware over the air</sub>
+      <a href="docs/screenshots/system.png"><img src="docs/screenshots/system.png" alt="System page with device info, memory usage, connection state and last read tag details" width="380"></a><br>
+      <sub><b>System &amp; letzter Tag</b> — Geräteinfo, Speicherbelegung, Zustand und zuletzt gelesener RFID-Tag</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
-      <a href="docs/screenshots/config.png"><img src="docs/screenshots/config.png" alt="Config tab with WiFi status, network scan and GitHub API token" width="380"></a><br>
-      <sub><b>WiFi &amp; token configuration</b> — WiFi scan and connect plus GitHub API token management</sub>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/ota.png"><img src="docs/screenshots/ota.png" alt="Firmware page with device info, GitHub release check and one-click OTA install" width="380"></a><br>
+      <sub><b>Firmware &amp; Update</b> — GitHub-Release prüfen und Firmware direkt auf dem Touch installieren</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/config.png"><img src="docs/screenshots/config.png" alt="Konfiguration page with WiFi status, network scan, GitHub token and hotspot fallback" width="380"></a><br>
+      <sub><b>Konfiguration</b> — WLAN scannen/verbinden, GitHub-Token und Hotspot-Fallback</sub>
     </td>
   </tr>
 </table>
 
-Screenshots show the embedded web UI with example data.
+Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded web UI.
 
 ---
 
@@ -71,11 +75,11 @@ Screenshots show the embedded web UI with example data.
 | **Magic card support** | Gen1A (0x40/0x43 backdoor), Gen2 (CUID/FUID implicit), Gen3 (APDU), Gen4 (GTU/GDM CF-command) |
 | **Key derivation** | HKDF-SHA256 with Bambu Lab salt — no hardcoded keys |
 | **Touch UI** | Full 800×480 TFT with header (logo, title, WiFi icon), subheader (contextual title), footer, and touch-friendly buttons |
-| **Web UI** | Local Library / GitHub Library / BambuMan Library / System / OTA Update / Config tabs |
+| **Web UI** | Modern German React/Vite UI (Übersicht, Lokale Bibliothek, GitHub-Bibliothek, BambuMan, System, Firmware, Konfiguration) embedded as gzip assets; live status rail, demo mode (`?demo=1`), responsive |
 | **GitHub browser** | Browse & download dump files on-device via touch |
 | **OTA updates** | Check & flash latest release from GitHub with live progress bar |
 | **BambuMan catalog** | On-device browser + web search; sync downloads full ZIP and extracts data.bin files to FAT |
-| **File management** | Upload `.bin` dumps, browse FAT directory tree, delete files 
+| **File management** | Upload `.bin` dumps, browse FAT directory tree, delete files or all dumps at once |
 | **WiFi** | Auto-STA on boot; AP fallback `BambuTagger-Touch` / `bambu1234`; signal-strength icon in header |
 | **Serial debug** | Timestamped output; disable with `#define DEBUG_SERIAL 0` |
 
@@ -165,9 +169,9 @@ Screenshots show the embedded web UI with example data.
 |-----------|--------|------|-------|
 | nvs | `0x9000` | 20 KB | WiFi creds, GitHub token |
 | otadata | `0xE000` | 8 KB | OTA slot bookkeeping |
-| **app0** | `0x10000` | **1408 KB** | +128 KB vs default_ffat |
-| **app1** | `0x170000` | **1408 KB** | +128 KB vs default_ffat |
-| **ffat** | `0x2D0000` | **1152 KB** | Dump file storage |
+| **app0** | `0x10000` | **2 MB** | OTA slot 0 (firmware + embedded gzip web UI) |
+| **app1** | `0x210000` | **2 MB** | OTA slot 1 |
+| **ffat** | `0x410000` | **~12 MB** (`0xBF0000`) | Dump file storage |
 
 ---
 
@@ -258,18 +262,19 @@ Checks GitHub releases for a newer firmware version and flashes it over-the-air.
 
 ## Web Interface
 
-Open a browser to the ESP32's IP (shown in the header). The embedded single-page UI exposes six tabs:
+Open `http://BambuTagger-Touch.local` or the IP address shown on the display. The embedded web UI is a German React/Vite single-page app served as gzip assets from flash, with a live status rail on the right. Add `?demo=1` to the URL to open the browser demo without a device; in hotspot mode (AP fallback) the UI is reachable at `http://192.168.4.1`. The browser demo can also connect to a real Touch on the same network via **Gerät verbinden**.
 
-| Tab | Description |
-|-----|-------------|
-| **Local Library** | Navigate FAT directory tree, upload/delete `.bin` files, trigger tag writes |
-| **GitHub Library** | Browse the Bambu Lab RFID Library, download files to FAT |
-| **BambuMan Library** | Sync catalog, search by material/colour, fetch & write tags |
-| **System** | WiFi mode, IP, heap, FAT usage, tag dump count, delete all tags |
-| **OTA Update** | Check for and apply firmware updates |
-| **Config** | WiFi scan + connect, GitHub API token management |
+| Page | Description |
+|------|-------------|
+| **Übersicht** | Live status rail, device status, storage tiles, last read RFID tag, quick links |
+| **Lokale Bibliothek** | Navigate the FAT directory tree, upload/delete `.bin` files, delete all dumps, write tags |
+| **GitHub-Bibliothek** | Browse the Bambu-Lab-RFID-Library, download dump files to FAT |
+| **BambuMan** | Sync the bambuman.ee catalog, search by material/type/colour/UID, fetch dumps by UID, write or delete downloaded files |
+| **System** | Device info, RAM/PSRAM/FAT usage, connection state, reboot, last tag details |
+| **Firmware** | Check the latest GitHub release and install firmware over the air |
+| **Konfiguration** | WiFi scan/connect, GitHub API token, hotspot fallback info |
 
-Full REST API documentation is available in the source header.
+The old **Local Library / GitHub Library / BambuMan Library / System / OTA Update / Config** tabs were replaced by these pages in the React/Vite UI; old bookmarks such as `/config`, `/update` or `/settings` redirect to the new routes.
 
 ---
 
@@ -277,23 +282,29 @@ Full REST API documentation is available in the source header.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api/status` | WiFi mode, SSID, IP, selected dump path, FAT usage, `app_state` |
-| `POST` | `/api/wifi` | `{"ssid":"…","pass":"…"}` — connect & save |
-| `GET` | `/api/scan` | Array of nearby SSIDs |
+| `GET` | `/api/meta` | Device metadata (`name`, `version`, `build`, `chip`, `mac`, `uptimeSec`, heap/PSRAM, flash, `webBuild`) |
+| `GET` | `/api/status` | Live status: `meta`, `network` (WiFi mode, SSID, IP, RSSI, hostname, AP info), `storage` (FAT usage, `dumpCount`, `selectedDump`), `appState`, `lastTag`, `githubTokenSet`, `wifiPassSet` |
+| `GET` | `/api/config` | Saved WiFi config (`ssid`, `passSet`, `hostname`, `apSsid`, `apIp`) and `github.tokenSet` (never returns secrets) |
+| `POST` | `/api/wifi` | `{"ssid":"…","pass":"…"}` — save and reconnect; omit `pass` to keep the stored password for the same SSID |
+| `GET` | `/api/scan` | Nearby WiFi networks (`ssid`, `rssi`, `auth`, `channel`) |
 | `GET` | `/api/list?path=…` | GitHub directory listing |
-| `POST` | `/api/download` | `{"url":"…","path":"…"}` — download raw file to FAT |
+| `POST` | `/api/download` | `{"path":"…","name":"…"}` — download a GitHub dump to FAT |
 | `GET` | `/api/files?dir=<path>` | FAT directory listing |
-| `POST` | `/api/delete` | `{"file":"…"}` — delete a FAT file or empty directory |
+| `POST` | `/api/delete` | `{"name":"…"}` — delete a FAT file or empty directory |
 | `POST` | `/api/deleteall` | Delete all dump files and empty directories |
-| `POST` | `/api/writetag` | `{"path":"…"}` — load dump and start tag-write |
-| `POST` | `/api/upload` | `multipart/form-data` — upload a `.bin` |
-| `GET` | `/api/token` | Return saved GitHub token (masked) |
-| `POST` | `/api/token` | Save GitHub API token to NVS |
+| `POST` | `/api/writetag` | `{"path":"…"}` — load dump and start the tag write; poll `/api/status` `appState` until it leaves `DUMP_WRITE` |
+| `POST` | `/api/upload` | `multipart/form-data` (field `file`) — upload a `.bin` |
+| `GET` | `/api/token` | `{"tokenSet":true\|false}` — token state only (the token is never returned) |
+| `POST` | `/api/token` | `{"token":"…"}` — save or clear the GitHub API token in NVS |
+| `GET` | `/api/bm/list` | List downloaded BambuMan dumps |
 | `POST` | `/api/bm/sync` | Download full bambuman.ee ZIP, extract data.bin files to FAT, build catalog |
-| `GET` | `/api/bm/catalog` | Stream `/BM/catalog.json` |
-| `GET` | `/api/bm/fetch?uid=…` | Fetch `data.bin` from bambuman.ee |
+| `GET` | `/api/bm/catalog` | Stream `/BM/catalog.json` (404 before the first sync) |
+| `GET` | `/api/bm/fetch?uid=…` | Fetch `data.bin` from bambuman.ee (optional `mat`, `type`, `color`) |
 | `GET` | `/api/ota/check` | Compare running firmware to latest GitHub release |
-| `POST` | `/api/ota/update` | Download and flash latest app binary |
+| `POST` | `/api/ota/update` | Download and flash latest app binary, then reboot |
+| `POST` | `/api/system/reboot` | Restart the device (blocked while a tag write is running) |
+
+All `/api/*` responses include CORS headers. Unknown `/api/*` paths return a JSON 404.
 
 ---
 
@@ -320,7 +331,23 @@ WiFi credentials and GitHub API token are stored in ESP32 NVS (not FAT).
 
 ## Building & Flashing
 
+### Web UI build
+
+The React/Vite web UI lives in `web/`. Its production build is gzip-compressed and embedded into the firmware as `src/web_assets.cpp` / `src/web_assets.h` by `scripts/embed_web.py`:
+
+```
+cd web
+npm ci
+npm run build
+cd ..
+python scripts/embed_web.py
+```
+
+The generated `src/web_assets.*` files are committed, so rebuilding the web UI is only needed after changing anything under `web/`. Without `?demo=1` the UI talks to the device's `/api/*` endpoints; `?demo=1` runs a fully simulated browser demo.
+
 ### PlatformIO (primary)
+
+Requires PlatformIO (pinned to `espressif32@6.8.0`, Arduino core 2.x), Node.js 20+ and Python 3.11+ for the web build:
 
 ```
 pio run -e JC8048W550
@@ -330,16 +357,11 @@ pio run -e JC8048W550 -t monitor
 
 ### Arduino IDE
 
-1. Install **ESP32 board package** (≥ 3.x).
-2. Install libraries: `LovyanGFX`, `makerspaceleiden/rfid`, `ArduinoJson`.
-3. Select **Board → ESP32S3 Dev Module**, Flash Size **16 MB (OPI)**, PSRAM **OPI PSRAM**.
-4. Copy `partitions.csv` into the ESP32 core's `tools/partitions/` directory.
-5. Select **Partition Scheme → partitions**.
-6. Rename `src/main.cpp` → `src/main.ino` for Arduino IDE compilation, or symlink it.
+PlatformIO is the supported build path because the embedded web UI is compiled from `src/web_assets.cpp`. For an Arduino IDE build, use the **ESP32 board package 2.0.x** (matching `espressif32@6.8.0`), install `LovyanGFX`, `makerspaceleiden/rfid` and `ArduinoJson` 7.x, copy the contents of `src/` into a sketch folder named `BambuTagger_Touch`, rename `main.cpp` to `BambuTagger_Touch.ino`, select **ESP32S3 Dev Module** with 16 MB flash (OPI) and OPI PSRAM, and copy the partition scheme from `partitions.csv`.
 
 ### GitHub Actions
 
-Push a `v*` tag to trigger an automated release build (`GHActions/release.yml`).
+Push a `v*` tag (or run **Build & Release** manually from the Actions tab) to trigger the workflow in `.github/workflows/release.yml`. It builds the React/Vite web UI (`npm ci`, `npm run build`), embeds the gzip assets (`scripts/embed_web.py`), compiles the firmware (`pio run -e JC8048W550`) and creates `firmware.bin`, `bootloader.bin`, `partitions.bin` plus the merged factory image `BambuTagger-Touch_merged.bin` (flash at `0x0`) as workflow artifacts. On version tags the same files are attached to the GitHub Release; `firmware.bin` is the asset used by the on-device OTA updater.
 
 ---
 
@@ -358,12 +380,16 @@ Push a `v*` tag to trigger an automated release build (`GHActions/release.yml`).
 
 | File / Directory | Purpose |
 |------------------|---------|
-| `platformio.ini` | PlatformIO build configuration (board, flash, PSRAM, libs) |
-| `src/main.cpp`   | Main sketch — shared infrastructure + `setup()` / `loop()` |
+| `platformio.ini` | PlatformIO build configuration (pinned `espressif32@6.8.0`, board, flash, PSRAM, libs) |
+| `src/main.cpp`   | Main sketch — shared infrastructure, web server/API + `setup()` / `loop()` |
 | `src/config.h`   | User-editable compile-time defaults (SSID, PINs, colours, version) |
 | `src/ui/`        | Screen function implementations (`screen_readtag.h`, `screen_*.h`) |
-| `partitions.csv` | Custom 16 MB partition table (two OTA slots + FAT) |
-| `.gitignore`     | Ignores `.pio/`, `build/`, IDE files |
+| `src/web_assets.cpp` / `.h` | Embedded gzip web UI assets + `WEB_BUILD_ID` (generated by `scripts/embed_web.py`) |
+| `web/`           | React + Vite + TypeScript web UI source (German UI, demo mode, live status rail) |
+| `scripts/embed_web.py` | Builds `src/web_assets.*` from `web/dist` |
+| `partitions.csv` | Custom 16 MB partition table (two 2 MB OTA slots + ~12 MB FFAT) |
+| `.github/workflows/release.yml` | CI: builds web UI + firmware and publishes tagged releases |
+| `.gitignore`     | Ignores `.pio/`, `build/`, `web/node_modules/`, IDE files |
 
 ---
 

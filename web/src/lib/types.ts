@@ -1,0 +1,141 @@
+export interface DeviceInfo {
+  name: string;
+  version: string;
+  build: string;
+  chip: string;
+  mac: string;
+  uptimeSec: number;
+  heapFree: number;
+  heapTotal: number;
+  psramFree: number;
+  psramTotal: number;
+  flashUsed: number;
+  flashTotal: number;
+  webBuild: string;
+}
+
+export interface NetworkInfo {
+  mode: 'sta' | 'ap' | 'offline';
+  staConnected: boolean;
+  ssid: string;
+  ip: string;
+  rssi: number;
+  hostname: string;
+  apActive: boolean;
+  apSsid: string;
+  apIp: string;
+  stationConfigured: boolean;
+}
+
+export interface StorageInfo {
+  fatTotal: number;
+  fatUsed: number;
+  dumpCount: number;
+  selectedDump: string;
+}
+
+export type TagSource =
+  | 'bambu'
+  | 'tigertag'
+  | 'openspool'
+  | 'opentag3d'
+  | 'spoolease'
+  | 'unknown_ntag'
+  | 'unknown';
+
+export interface TagInfo {
+  valid: boolean;
+  uid: string;
+  filamentType: string;
+  detailedType: string;
+  variantId: string;
+  materialId: string;
+  colorR: number;
+  colorG: number;
+  colorB: number;
+  spoolWeight: number;
+  diameter: number;
+  minNozzleTemp: number;
+  maxNozzleTemp: number;
+  bedTemp: number;
+  dryTemp: number;
+  dryTime: number;
+  filamentLength: number;
+  tagSource: TagSource | string;
+  tagUrl?: string;
+}
+
+export interface StatusResponse {
+  meta: DeviceInfo;
+  network: NetworkInfo;
+  storage: StorageInfo;
+  appState: string;
+  lastTag: TagInfo;
+  githubTokenSet: boolean;
+  wifiPassSet: boolean;
+}
+
+export interface ConfigResponse {
+  wifi: {
+    ssid: string;
+    passSet: boolean;
+    hostname: string;
+    apSsid: string;
+    apIp: string;
+  };
+  github: {
+    tokenSet: boolean;
+  };
+}
+
+export interface WifiUpdate {
+  ssid: string;
+  pass?: string;
+}
+
+export interface WifiNetwork {
+  ssid: string;
+  rssi: number;
+  auth: number;
+  channel: number;
+}
+
+export interface FileEntry {
+  name: string;
+  isDir: boolean;
+  size: number;
+}
+
+export interface FilesResponse {
+  path: string;
+  entries: FileEntry[];
+}
+
+export interface GitHubEntry {
+  name: string;
+  path: string;
+  type: 'dir' | 'file';
+}
+
+export interface BambuManFile {
+  path: string;
+  size: number;
+}
+
+export interface BambuManCatalogEntry {
+  m: string;
+  t: string;
+  c: string;
+  u: string;
+}
+
+export interface ReleaseInfo {
+  current: string;
+  latest: string;
+  update: boolean;
+}
+
+export interface ActionResult {
+  ok: boolean;
+  message?: string;
+}

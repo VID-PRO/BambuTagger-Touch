@@ -34,3 +34,7 @@ Thumbs.db
 *.hex
 *.bin
 *.map
+
+# Web UI build artefacts
+web/node_modules/
+web/dist/

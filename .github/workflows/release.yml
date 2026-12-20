@@ -1,8 +1,9 @@
 # ============================================================
-#  BambuTagger-Touch — Automatic Build & Release
-#  Compiles the ESP32 sketch via PlatformIO and publishes a
-#  GitHub Release every time a version tag (v*) is pushed.
-#  A normal push to main only compiles (smoke-test, no release).
+#  BambuTagger-Touch - Build & Release
+#  Builds the embedded web UI (React/Vite), embeds the gzip
+#  assets into the firmware, compiles the ESP32-S3 sketch via
+#  PlatformIO and publishes a GitHub Release on version tags
+#  (v*). Pushes to main / pull requests only compile (smoke-test).
 # ============================================================
 
 name: Build & Release
@@ -11,7 +12,7 @@ on:
   push:
     branches: [ "main", "master" ]
     tags:
-      - "v*"       # v2.0.0, …
+      - "v*"       # v2.0.0, ...
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
@@ -24,37 +25,45 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # ── 1. Checkout ──────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ── 2. Install Python + PlatformIO CLI ───────────────────
+      # ---- Web UI (React/Vite) -------------------------------------------
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build web UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      # ---- Firmware (PlatformIO) -----------------------------------------
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Install PlatformIO
-        run: pip install platformio
+      - name: Install PlatformIO and esptool
+        run: pip install "platformio>=6.2" "esptool>=5"
 
-      # ── 3. Cache PlatformIO packages ─────────────────────────
-      - name: Cache PlatformIO data
+      - name: Cache PlatformIO packages
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.platformio
+          path: ~/.platformio
           key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
 
-      # ── 4. Build ─────────────────────────────────────────────
+      - name: Embed web assets
+        run: python scripts/embed_web.py
+
       - name: Compile firmware
         run: pio run -e JC8048W550
 
-      # ── 5. Install esptool for binary merge ──────────────────
-      - name: Install esptool
-        run: pip install esptool
-
-      # ── 6. Create merged flashable binary ────────────────────
-      - name: Create merged binary
+      - name: Create merged flashable binary
         run: |
           BUILD=".pio/build/JC8048W550"
           BOOT="$BUILD/bootloader.bin"
@@ -62,42 +71,42 @@ jobs:
           APP="$BUILD/firmware.bin"
 
           # Locate boot_app0.bin inside PlatformIO's esp32 package
-          BOOT_APP0=$(find ~/.platformio/packages/framework-arduinoespressif32 \
-            -name boot_app0.bin 2>/dev/null | head -1)
+          BOOT_APP0=$(ls ~/.platformio/packages/framework-arduinoespressif32*/tools/partitions/boot_app0.bin 2>/dev/null | head -1)
+          echo "boot_app0: $BOOT_APP0"
+          test -n "$BOOT_APP0"
 
           mkdir -p build
           MERGED="build/BambuTagger-Touch_merged.bin"
 
-          esptool.py \
-            --chip esp32s3 \
-            merge_bin \
-            --output "$MERGED" \
-            --flash_mode qio \
-            --flash_freq 80m \
-            --flash_size 16MB \
+          # ESP32-S3: bootloader at 0x0, partition table at 0x8000,
+          # otadata (boot_app0) at 0xe000, app0 at 0x10000.
+          python -m esptool --chip esp32s3 merge-bin \
+            -o "$MERGED" \
+            --flash-mode qio --flash-freq 80m --flash-size 16MB \
             0x0      "$BOOT" \
             0x8000   "$PART" \
             0xe000   "$BOOT_APP0" \
             0x10000  "$APP"
 
-          # Copy individual binaries for artefacts
+          # Copy individual binaries for artefacts / OTA (firmware.bin is the
+          # asset used by the on-device OTA updater).
           cp "$BOOT" build/bootloader.bin
           cp "$PART" build/partitions.bin
           cp "$APP"  build/firmware.bin
 
           echo "=== Build artefacts ==="
           ls -lh build/
+          sha256sum build/*.bin
 
-      # ── 7. Upload artefacts ──────────────────────────────────
       - name: Upload firmware artefacts
         uses: actions/upload-artifact@v4
         with:
           name: BambuTagger-Touch-firmware-${{ github.sha }}
           retention-days: 30
           path: build/
+          if-no-files-found: error
 
-      # ── 8. Create GitHub Release (tags only) ─────────────────
-      - name: Create GitHub Release
+      - name: Create GitHub Release (tags only)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
@@ -111,20 +120,25 @@ jobs:
           body: |
             ## Flashing instructions
 
-            ### Easiest — merged binary (single file, address 0x00)
+            ### Easiest - merged binary (single file, address 0x0)
             ```
-            esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 \
-              write_flash 0x0 BambuTagger-Touch_merged.bin
+            python -m esptool --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 \
+              write-flash 0x0 BambuTagger-Touch_merged.bin
             ```
 
-            ### Manual — three separate files
+            ### Manual - three separate files
             ```
-            esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 \
-              write_flash \
+            python -m esptool --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 \
+              write-flash \
               0x0      bootloader.bin \
               0x8000   partitions.bin \
               0x10000  firmware.bin
             ```
 
-            > **Partition scheme:** Custom 16 MB — app0/app1 = 1408 KB, ffat = 1152 KB  
+            ### Over-the-air update
+            The built-in web UI (Firmware tab) and the on-device **OTA Update** menu
+            download `firmware.bin` directly from the latest GitHub release.
+
+            > **Partition scheme:** Custom 16 MB - app0/app1 = 2 MB each, FFAT = ~12 MB
             > **Board:** Guition JC8048W550 (ESP32-S3-WROOM-1-N16R8)
+            > **Web UI:** React/Vite build embedded as gzip assets (German UI)

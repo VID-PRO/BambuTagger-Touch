@@ -150,7 +150,7 @@ void apiDownload() {
   }
 
   resp["success"] = true;
-  resp["message"] = "Saved as " + fname;
+  resp["message"] = "Gespeichert als " + fname;
   String out;
   serializeJson(resp, out);
   httpServer.send(200, "application/json", out);

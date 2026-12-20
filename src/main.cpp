@@ -128,8 +128,11 @@ LGFX lcd;
 #include <Preferences.h>
 #include <FFat.h>
 #include <Update.h>
+#include <esp_ota_ops.h>
+#include <esp_timer.h>
 #include "mbedtls/md.h"
 #include <vector>
+#include "web_assets.h"
 
 // ──────────────────────────────────────────────────────────────
 //  Pin definitions
@@ -2626,760 +2629,9 @@ void wifiStartAP() {
   delay(1500);
 }
 
-// ──────────────────────────────────────────────────────────────
-//  Embedded web interface HTML  (stored in flash via PROGMEM)
-// ──────────────────────────────────────────────────────────────
-static const char INDEX_HTML[] PROGMEM = R"HTMLRAW(
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BambuTagger-Touch</title>
-<link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgAgMAAAAOFJJnAAABhWlDQ1BJQ0MgcHJvZmlsZQAAKJF9kb9Lw0AcxV9bS6VUHawg4pChOrWLijiWKhbBQmkrtOpgcukvaNKQpLg4Cq4FB38sVh1cnHV1cBUEwR8g/gHipOgiJX4vKbSI8eC4D+/uPe7eAd5WjSlGXxxQVFPPJBNCvrAqBF7hRxAjGERUZIaWyi7m4Dq+7uHh612MZ7mf+3MMyEWDAR6BOM403STeIJ7dNDXO+8RhVhFl4nPiqE4XJH7kuuTwG+eyzV6eGdZzmXniMLFQ7mGph1lFV4hniCOyolK+N++wzHmLs1JrsM49+QtDRXUly3Wa40hiCSmkIUBCA1XUYCJGq0qKgQztJ1z8Y7Y/TS6JXFUwciygDgWi7Qf/g9/dGqXpKScplAD8L5b1MQEEdoF207K+jy2rfQL4noErteuvt4C5T9KbXS1yBAxtAxfXXU3aAy53gNEnTdRFW/LR9JZKwPsZfVMBGL4FgmtOb519nD4AOepq+QY4OAQmy5S97vLu/t7e/j3T6e8HrYRyvp7c8c0AAAAJUExURXIA83m/boC9efRkY8YAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAL1JREFUGNNNkLEKg0AMhv8GHO52H0FR36SbCJHD6XASn+Lazb1XHG8R1Kds7kqLgZAvGZL/D3CJbXCp1sxTAs/cx5HmvWErUJhvYgsA9QJv6AAvzUqeXe5Au5qPNrMyL4GXslCuAppbK4B6AhkUDr6PUDpYBQiUgZw2Bs02KJsn4KVjgWLh+8idQbawVTwaqGeERwttfZv1coKMXrMgR2lFVcX9f2GIm5PUwpBL4omPOdlJBpNT9bOM87y+5AM/WTesHvLO9wAAAABJRU5ErkJggg==" type="image/svg+xml" />
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Segoe UI',sans-serif;background:#0d1117;color:#c9d1d9;min-height:100vh}
-a{text-decoration:none;color:#c9d1d9}
-a:hover{text-decoration:none;color:#efefef}
-header{background:#161b22;border-bottom:1px solid #30363d;padding:12px 24px}
-header .logo{display:flex;align-items:center;gap:10px}
-header .logo img{width:28px;height:28px;flex-shrink:0;border-radius:4px}
-header h1{font-size:18px;color:#58a6ff}
-nav{background:#161b22;border-bottom:1px solid #30363d;display:flex;gap:0}
-nav a{padding:10px 20px;color:#8b949e;text-decoration:none;font-size:14px;border-bottom:2px solid transparent;cursor:pointer}
-nav a:hover{color:#c9d1d9}
-nav a.active{color:#58a6ff;border-bottom-color:#58a6ff}
-footer{position:fixed;bottom:0;left:0;right:0;text-align:center;padding:6px;font-size:10px;color:#484f58;background:#0d1117;border-top:1px solid #30363d}
-footer a{color:#484f58;text-decoration:none}
-footer a:hover{color:#c9d1d9}
-.content{max-width:700px;margin:20px auto;padding:0 16px}
-.card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px;margin-bottom:16px}
-.card h3{color:#58a6ff;margin-bottom:12px;font-size:1em}
-.card h4{color:#58a6ff;margin-bottom:12px;font-size:0.8em}
-label{display:block;font-size:.8em;color:#8b949e;margin:8px 0 3px}
-input[type=text],input[type=password],select{width:100%;padding:8px 10px;border-radius:6px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9;font-size:.9em}
-input:focus,select:focus{outline:2px solid #1f6feb;border-color:#1f6feb}
-.btn{display:inline-block;padding:8px 18px;border-radius:6px;border:none;cursor:pointer;font-size:.85em;font-weight:600;margin:4px 4px 0 0;transition:.15s}
-.btn-primary{background:#1f6feb;color:#fff}.btn-primary:hover{background:#388bfd}
-.btn-success{background:#238636;color:#fff}.btn-success:hover{background:#2ea043}
-.btn-danger{background:#b62324;color:#fff}.btn-danger:hover{background:#da3633}
-.btn-secondary{background:#21262d;color:#c9d1d9;border:1px solid #30363d}
-.btn-secondary:hover{background:#30363d}
-.status{padding:10px 14px;border-radius:6px;font-size:.85em;margin:10px 0}
-.ok{background:#0f3d2c;color:#3fb950;border:1px solid #238636}
-.err{background:#3d0a0a;color:#f85149;border:1px solid #b62324}
-.info{background:#102030;color:#79c0ff;border:1px solid #1f6feb}
-.warn{background:#3d2a00;color:#d29922;border:1px solid #bb8009}
-.pending{background:#1c1335;color:#a371f7;border:1px solid #8256d0}
-.neutral{background:#161b22;color:#8b949e;border:1px solid #30363d}
-.tree{list-style:none}
-.tree li{padding:8px 12px;border-bottom:1px solid #21262d;cursor:pointer;display:flex;align-items:center;gap:8px;transition:.1s}
-.tree li:hover{background:#21262d}
-.tree .dir::before{content:"📁"}
-.tree .file::before{content:"💾"}
-.tree .back::before{content:"⬅️"}
-.breadcrumb{font-size:.8em;color:#8b949e;margin-bottom:10px}
-.breadcrumb a{color:#58a6ff;cursor:pointer;text-decoration:none}
-.breadcrumb a:hover{text-decoration:underline}
-.file-entry{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid #21262d}
-.file-name{color:#c9d1d9;font-size:.85em;flex:1}
-.file-size{color:#8b949e;font-size:.75em;margin-right:12px}
-.tag-table td{padding:4px 10px 4px 0;font-size:.85em}
-.tag-table td:first-child{color:#8b949e;white-space:nowrap}
-.swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #30363d;vertical-align:middle;margin-left:6px}
-.spinner{display:inline-block;width:14px;height:14px;border:2px solid #30363d;border-top-color:#58a6ff;border-radius:50%;animation:spin .6s linear infinite;margin-right:6px;vertical-align:middle}
-@keyframes spin{to{transform:rotate(360deg)}}
-.hidden{display:none}
-</style>
-</head>
-<body>
-<header><div class="logo"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgAgMAAAAOFJJnAAABhWlDQ1BJQ0MgcHJvZmlsZQAAKJF9kb9Lw0AcxV9bS6VUHawg4pChOrWLijiWKhbBQmkrtOpgcukvaNKQpLg4Cq4FB38sVh1cnHV1cBUEwR8g/gHipOgiJX4vKbSI8eC4D+/uPe7eAd5WjSlGXxxQVFPPJBNCvrAqBF7hRxAjGERUZIaWyi7m4Dq+7uHh612MZ7mf+3MMyEWDAR6BOM403STeIJ7dNDXO+8RhVhFl4nPiqE4XJH7kuuTwG+eyzV6eGdZzmXniMLFQ7mGph1lFV4hniCOyolK+N++wzHmLs1JrsM49+QtDRXUly3Wa40hiCSmkIUBCA1XUYCJGq0qKgQztJ1z8Y7Y/TS6JXFUwciygDgWi7Qf/g9/dGqXpKScplAD8L5b1MQEEdoF207K+jy2rfQL4noErteuvt4C5T9KbXS1yBAxtAxfXXU3aAy53gNEnTdRFW/LR9JZKwPsZfVMBGL4FgmtOb519nD4AOepq+QY4OAQmy5S97vLu/t7e/j3T6e8HrYRyvp7c8c0AAAAJUExURXIA83m/boC9efRkY8YAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAL1JREFUGNNNkLEKg0AMhv8GHO52H0FR36SbCJHD6XASn+Lazb1XHG8R1Kds7kqLgZAvGZL/D3CJbXCp1sxTAs/cx5HmvWErUJhvYgsA9QJv6AAvzUqeXe5Au5qPNrMyL4GXslCuAppbK4B6AhkUDr6PUDpYBQiUgZw2Bs02KJsn4KVjgWLh+8idQbawVTwaqGeERwttfZv1coKMXrMgR2lFVcX9f2GIm5PUwpBL4omPOdlJBpNT9bOM87y+5AM/WTesHvLO9wAAAABJRU5ErkJggg==" alt="logo"><h1>BambuTagger-Touch</h1></div></header>
-<nav>
-<a href="#" class="active"  id="tab-local-btn"  onclick="switchTab('local')">Local Library</a>
-<a href="#"                  id="tab-github-btn" onclick="switchTab('github')">GitHub Library</a>
-<a href="#"                  id="tab-bambuman-btn" onclick="switchTab('bambuman')">BambuMan Library</a>
-<a href="#"                  id="tab-status-btn" onclick="switchTab('status')">System</a>
-<a href="#"                  id="tab-ota-btn"    onclick="switchTab('ota')">OTA Update</a>
-<a href="#"                  id="tab-wifi-btn"   onclick="switchTab('wifi')">Config</a>
-</nav>
-
-<div class="content">
-<!-- ── WIFI TAB ─────────────────────────────────────────── -->
-<div id="tab-wifi" class="hidden">
-  <div class="card">
-    <h3>Configuration</h3>
-    <p style="font-size:.85em;color:#8b949e;margin:0 0 12px">
-      Configure WiFi and GitHub API token..
-    </p>
-  </div>
-  <div class="card">
-    <h4>WiFi Configuration</h4>
-    <div id="wstatus" class="status info">Checking…</div>
-    <label>Network (SSID)</label>
-    <input type="text" id="wifi-ssid" placeholder="Your WiFi name">
-    <label>Password</label>
-    <input type="password" id="wifi-pass" placeholder="Password (leave blank if open)">
-    <br><br>
-    <button class="btn" onclick="saveWifi()">💾 Save &amp; Connect</button>
-    <button class="btn" onclick="scanNets()">🔍 Scan</button>
-    <div id="nets" style="margin-top:10px"></div>
-  </div>
-  <div class="card">
-    <h4>GitHub API Token</h4>
-    <label style="margin-top:12px">GitHub API Token <span style="color:#8b949e;font-size:.8em">(optional &mdash; avoids rate&nbsp;limits)</span></label>
-    <input type="password" id="gh-token" placeholder="ghp_…" autocomplete="off">
-    <br><br>
-    <button class="btn" onclick="saveToken()">🔑 Save Token</button>
-  </div>
-</div>
-
-<!-- ── GITHUB TAB ────────────────────────────────────────── -->
-<div id="tab-github" class="hidden">
-  <div class="card">
-    <h3>GitHub Library</h3>
-    <p style="font-size:.85em;color:#8b949e;margin:0 0 12px">
-      900+ tags from <a href="" target="_blank"  style="color:#58a6ff">Bambu-Lab-RFID-Library</a>.<br>
-    </p>
-  </div>
-  <div class="card">
-    <div class="breadcrumb" id="crumb">
-      <a onclick="githubNav('')">Root</a>
-    </div>
-    <div id="gh-tree"><div class="status info">Tap a folder to browse…</div></div>
-    <div id="dl-msg" style="margin-top:8px"></div>
-  </div>
-</div>
-
-<!-- ── LOCAL FILES TAB ───────────────────────────────────── -->
-<div id="tab-local">
-  <div class="card">
-    <h3>Local Library</h3>
-    <p style="font-size:.85em;color:#8b949e;margin:0 0 12px">
-      Upload, browse and write tags from local library.
-    </p>
-  </div>
-  <!-- Upload card -->
-  <div class="card">
-    <h4>Upload Tag File</h4>
-    <div id="drop-zone"
-         ondragover="event.preventDefault();this.classList.add('drag-over')"
-         ondragleave="this.classList.remove('drag-over')"
-         ondrop="handleDrop(event)"
-         onclick="document.getElementById('upload-input').click()">
-      📂 Drag &amp; drop a <code>.bin</code> file here, or click to browse
-    </div>
-    <input type="file" id="upload-input" accept=".bin" style="display:none" onchange="uploadFile(this.files[0])">
-    <div id="upload-msg" style="margin-top:8px"></div>
-  </div>
-
-  <!-- File list card -->
-  <div class="card">
-    <h4>Stored Tag Files</h4>
-    <div class="breadcrumb" id="local-crumb"><a onclick="loadLocal('/')" style="cursor:pointer">Root</a></div>
-    <div id="local-list"><div class="status info">Loading…</div></div>
-    <button class="btn" style="margin-top:8px" onclick="loadLocal()">↻ Refresh</button>
-  </div>
-
-</div>
-
-
-<!-- ── BAMBUMAN TAB ─────────────────────────────────────── -->
-<div id="tab-bambuman" class="hidden">
-   <div class="card">
-    <h3>BambuMan Library</h3>
-    <p style="font-size:.85em;color:#8b949e;margin:0 0 12px">
-      2,600+ community tags from
-      <a href="https://bambuman.ee/tags" target="_blank" style="color:#58a6ff">bambuman.ee</a>.<br>
-      Sync the catalog once, then search by material or color name.
-    </p>
-  </div>
-
-  <!-- Sync -->
-  <div class="card" style="margin-bottom:10px">
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <button onclick="bmSync()" class="btn" id="bm-sync-btn">&#x1F504; Sync Catalog</button>
-      <span id="bm-catalog-info" style="font-size:.8em;color:#8b949e">Not synced yet &#x2014; tap to download index</span>
-    </div>
-    <div id="bm-sync-status" style="margin-top:6px"></div>
-  </div>
-
-  <!-- Search -->
-  <div class="card" style="margin-bottom:10px">
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-      <select id="bm-mat-filter" onchange="bmSearch()"
-              style="background:#0d1117;border:1px solid #30363d;color:#e6edf3;
-                     padding:6px 10px;border-radius:6px;font-size:.9em">
-        <option value="">All Materials</option>
-      </select>
-      <input id="bm-name-filter" placeholder="Search color / name&#x2026;" oninput="bmSearch()"
-             style="flex:1;min-width:140px;background:#0d1117;border:1px solid #30363d;color:#e6edf3;
-                    padding:6px 10px;border-radius:6px;font-size:.9em">
-      <span id="bm-result-count" style="font-size:.8em;color:#8b949e;white-space:nowrap"></span>
-    </div>
-    <div id="bm-results" style="max-height:320px;overflow-y:auto;font-size:.85em"></div>
-  </div>
-
-  <!-- Fetch by UID -->
-  <div class="card">
-    <div class="section-title" style="font-size:.85em;margin:0 0 6px">Fetch by UID</div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <input id="bm-uid" placeholder="Tag UID (e.g. 9510C2A3)" maxlength="16"
-             style="flex:1;min-width:140px;background:#0d1117;border:1px solid #30363d;color:#e6edf3;
-                    padding:6px 10px;border-radius:6px;font-family:monospace;font-size:.9em">
-      <button onclick="bmFetch()" class="btn" style="white-space:nowrap">&#x2B07; Fetch</button>
-      <a href="https://bambuman.ee/tags" target="_blank" class="btn"
-         style="text-decoration:none;white-space:nowrap">&#x1F517; Browse</a>
-    </div>
-    <div id="bm-status" style="margin-top:6px"></div>
-  </div>
-</div>
-
-<!-- ── OTA TAB ───────────────────────────────────────────── -->
-<div id="tab-ota" class="hidden">
-  <div class="card">
-    <h3>&#x1F504; OTA Firmware Update</h3>
-    <p style="font-size:.85em;color:#8b949e;margin:0 0 12px">
-      Fetch and flash the latest firmware release from
-      <a href="https://github.com/VID-PRO/BambuTagger" target="_blank" style="color:#58a6ff">GitHub</a>
-      over-the-air. The device will reboot after a successful update.
-    </p>
-  </div>
-  <div class="card">
-    <h4>Firmware Version</h4>
-    <p>Current: <strong id="ota-cur">checking…</strong>&nbsp;&nbsp;
-       Latest: <strong id="ota-latest">—</strong></p>
-    <div id="ota-status" class="status info">Click <em>Check for Updates</em> to query GitHub.</div>
-    <br>
-    <button class="btn" onclick="otaCheck()">&#x1F50D; Check for Updates</button>
-    <button class="btn" id="ota-flash-btn" style="display:none" onclick="otaFlashFw()">&#x2B06;&#xFE0F; Flash Update</button>
-  </div>
-</div>
-
-<!-- ── STATUS TAB ────────────────────────────────────────── -->
-<div id="tab-status" class="hidden">
-  <div class="card">
-    <h3>System</h3>
-    <p style="font-size:.85em;color:#8b949e;margin:0 0 12px">
-      Device system status and last read Tag.
-    </p>
-  </div>
-  <div class="card">
-    <h4>Device Status</h4>
-    <div id="dev-status"><div class="status info">Loading…</div></div>
-    <button class="btn btn-secondary" style="margin-top:8px" onclick="loadStatus()">↻ Refresh</button>
-    <button class="btn btn-danger" style="margin-top:8px;margin-left:8px" onclick="deleteAllTags()">🗑 Delete All Tags</button>
-  </div>
-  <div class="card" id="last-tag-card" style="display:none">
-    <h4>Last Read Tag</h4>
-    <table class="tag-table" id="tag-table"></table>
-  </div>
-</div>
-</div>
-
-<!-- ── FOOTER ─────────────────────────────────────────────── -->
-<footer>&copy; 2026 by <a href="https://www.bambutagger.de" target="_blank">BambuTagger-Touch</a></footer>
-<!-- /content -->
-
-<script>
-let curPath = '';
-let pathStack = [];
-
-function switchTab(name) {
-  ['wifi','github','local','status','bambuman','ota'].forEach(t => {
-    document.getElementById('tab-'+t).classList.toggle('hidden', t!==name);
-    document.getElementById('tab-'+t+'-btn').classList.toggle('active', t===name);
-  });
-  if(name==='github' && curPath==='' && document.getElementById('gh-tree').textContent.includes('Click')) githubNav('');
-  if(name==='local')    loadLocal();
-  if(name==='bambuman') { loadBmList(); bmLoadCatalog(); }
-  if(name==='status')   loadStatus();
-  if(name==='wifi')     loadWifiStatus();
-  if(name==='ota')      otaLoadVersion();
-}
-
-// ── OTA Update ──────────────────────────────────────────────
-function otaLoadVersion() {
-  fetch('/api/ota/check').then(r=>r.json()).then(d=>{
-    document.getElementById('ota-cur').textContent = d.current || '?';
-  }).catch(()=>{});
-}
-function otaCheck() {
-  const st  = document.getElementById('ota-status');
-  const btn = document.getElementById('ota-flash-btn');
-  st.className = 'status info'; st.textContent = 'Querying GitHub…';
-  btn.style.display = 'none';
-  fetch('/api/ota/check').then(r=>r.json()).then(d=>{
-    document.getElementById('ota-cur').textContent = d.current || '?';
-    if(!d.ok){ st.className='status error'; st.textContent='Error: '+(d.error||'unknown'); return; }
-    document.getElementById('ota-latest').textContent = d.latest || '?';
-    // semver compare: only show flash button when latest strictly > current
-    function semverGt(a, b) {
-      const pa = String(a).replace(/^v/i,'').split('.').map(Number);
-      const pb = String(b).replace(/^v/i,'').split('.').map(Number);
-      for(let i=0;i<3;i++){ const x=pa[i]||0, y=pb[i]||0; if(y>x) return true; if(y<x) return false; }
-      return false;
-    }
-    const newer = d.update_available && semverGt(d.current||'0', d.latest||'0');
-    if(newer){
-      st.className = 'status success';
-      st.innerHTML = '&#x2B06;&#xFE0F; Update available: <strong>'+d.latest+'</strong>';
-      btn.setAttribute('data-url', d.download_url||'');
-      btn.style.display = '';
-    } else {
-      st.className = 'status success';
-      st.textContent = '\u2705 Already up to date! ('+d.current+')';
-    }
-  }).catch(e=>{ st.className='status error'; st.textContent='Check failed: '+e; });
-}
-function otaFlashFw() {
-  if(!confirm('Flash firmware update? The device will reboot automatically.')) return;
-  const st  = document.getElementById('ota-status');
-  const btn = document.getElementById('ota-flash-btn');
-  st.className = 'status info'; st.textContent = '\u23F3 Downloading and flashing\u2026 do not close this page.';
-  btn.disabled = true;
-  fetch('/api/ota/update',{method:'POST'}).then(r=>r.json()).then(d=>{
-    if(d.ok){ st.className='status success'; st.textContent='\u2705 Update complete! Device is rebooting\u2026'; }
-    else    { st.className='status error';   st.textContent='\u274C Failed: '+(d.error||'unknown'); btn.disabled=false; }
-  }).catch(()=>{
-    // Device rebooted — connection dropped; treat as success
-    st.className='status success'; st.textContent='\u2705 Device rebooting\u2026 reconnect in a few seconds.';
-  });
-}
-
-
-// ── BambuMan Library ────────────────────────────────────────
-let bmCatalog = null;
-
-function bmSync() {
-  const btn = document.getElementById('bm-sync-btn');
-  const st  = document.getElementById('bm-sync-status');
-  btn.disabled = true; btn.textContent = '\u23F3 Syncing\u2026';
-  st.innerHTML = '<div class=\"status info\">\u23F3 Downloading catalog from bambuman.ee (may take 30\u201360 s)\u2026</div>';
-  fetch('/api/bm/sync', {method:'POST'})
-    .then(r => r.json())
-    .then(d => {
-      if (d.ok) {
-        st.innerHTML = '<div class=\"status ok\">\u2713 Synced ' + d.count + ' tags</div>';
-        bmCatalog = null;
-        bmLoadCatalog();
-      } else {
-        st.innerHTML = '<div class=\"status err\">\u2717 ' + (d.error||'Sync failed') + '</div>';
-      }
-    })
-    .catch(e => { st.innerHTML = '<div class=\"status err\">Request failed: ' + e + '</div>'; })
-    .finally(() => { btn.disabled=false; btn.innerHTML='\u1F504 Sync Catalog'; });
-}
-
-function bmLoadCatalog() {
-  fetch('/api/bm/catalog')
-    .then(r => { if (!r.ok) throw new Error('not synced'); return r.json(); })
-    .then(data => {
-      bmCatalog = data;
-      const mats = [...new Set(data.map(e=>e.m))].sort();
-      const sel = document.getElementById('bm-mat-filter');
-      sel.innerHTML = '<option value="">All Materials (' + data.length + ')</option>' +
-        mats.map(m => '<option value=\"'+m+'\">'+m+'</option>').join('');
-      document.getElementById('bm-catalog-info').textContent =
-        data.length + ' entries \u2014 ready to search';
-      bmSearch();
-    })
-    .catch(() => {
-      document.getElementById('bm-catalog-info').textContent =
-        'Not synced yet \u2014 click Sync Catalog';
-    });
-}
-
-function bmSearch() {
-  if (!bmCatalog) return;
-  const mat  = document.getElementById('bm-mat-filter').value;
-  const name = document.getElementById('bm-name-filter').value.toLowerCase().trim();
-  let filtered = bmCatalog;
-  if (mat)  filtered = filtered.filter(e => e.m === mat);
-  if (name) filtered = filtered.filter(e =>
-    e.t.toLowerCase().includes(name) ||
-    e.c.toLowerCase().includes(name) ||
-    e.u.toLowerCase().includes(name));
-  document.getElementById('bm-result-count').textContent = filtered.length + ' results';
-  const el = document.getElementById('bm-results');
-  if (!filtered.length) {
-    el.innerHTML = '<div class=\"status info\">No matches.</div>'; return;
-  }
-  const show = filtered.slice(0, 100);
-  el.innerHTML =
-    '<table style=\"width:100%;border-collapse:collapse\">' +
-    '<thead><tr style=\"color:#8b949e;border-bottom:1px solid #30363d\">' +
-    '<th style=\"text-align:left;padding:3px 5px\">UID</th>' +
-    '<th style=\"text-align:left;padding:3px 5px\">Material</th>' +
-    '<th style=\"text-align:left;padding:3px 5px\">Type</th>' +
-    '<th style=\"text-align:left;padding:3px 5px\">Color</th>' +
-    '<th style=\"padding:3px 5px\"></th></tr></thead><tbody>' +
-    show.map(e => {
-            const fp = buildBmPath(e.m, e.t, e.c, e.u);
-      return '<tr style=\"border-bottom:1px solid #21262d\">' +
-        '<td style=\"padding:3px 5px;font-family:monospace\">' + e.u + '</td>' +
-        '<td style=\"padding:3px 5px\">' + e.m + '</td>' +
-        '<td style=\"padding:3px 5px\">' + e.t + '</td>' +
-        '<td style=\"padding:3px 5px\">' + e.c + '</td>' +
-        '<td style=\"padding:3px 5px;white-space:nowrap\">' +
-        '<button class=\"btn\" style=\"padding:2px 7px;font-size:.75em;margin-right:3px\"' +
-        'onclick=\"bmFetchEntry(\'' + e.u + '\',\'' + e.m.replace('/g','\\') + '\',\'' + e.t.replace('/g','\\') + '\',\'' + e.c.replace('/g','\\') + '\')\">' +
-        '\u2B07 Download</button>' +
-        '</td></tr>';
-    }).join('') + '</tbody></table>' +
-    (filtered.length > 100
-      ? '<div style=\"font-size:.8em;color:#8b949e;padding:4px\">Showing 100 of ' +
-        filtered.length + ' \u2014 refine search to see more.</div>'
-      : '');
-}
-
-function normBmSeg(s) { return s.toUpperCase().replace(/ /g, '_'); }
-function buildBmPath(m, t, c, u) {
-  return '/' + normBmSeg(m) + '/' + normBmSeg(t) + '/' + normBmSeg(c) + '/' + u + '.bin';
-}
-
-function bmFetchUid(uid) {
-  document.getElementById('bm-uid').value = uid;
-  bmFetch();
-}
-
-// Called from search results where we have full m/t/c info
-function bmFetchEntry(uid, mat, typ, col) {
-  const st = document.getElementById('bm-status');
-  if (st) st.innerHTML = '<div class=\"status info\">⏳ Fetching ' + uid + '…</div>';
-  const params = new URLSearchParams({uid, mat, type: typ, color: col});
-  fetch('/api/bm/fetch?' + params)
-    .then(r => r.json())
-    .then(d => {
-      if (d.ok) {
-        if (st) st.innerHTML = '<div class=\"status ok\">✓ Saved as ' + d.path + ' (' + d.size + ' B)</div>';
-        loadBmList();
-      } else {
-        if (st) st.innerHTML = '<div class=\"status err\">✗ ' + d.error + '</div>';
-      }
-    })
-    .catch(e => { if (st) st.innerHTML = '<div class=\"status err\">Request failed: ' + e + '</div>'; });
-}
-
-function bmFetch() {
-  const uid = document.getElementById('bm-uid').value.trim().toUpperCase();
-  const st  = document.getElementById('bm-status');
-  if (!uid) { st.innerHTML = '<div class=\"status err\">Enter a UID first.</div>'; return; }
-  st.innerHTML = '<div class=\"status info\">\u23F3 Fetching from bambuman.ee\u2026</div>';
-  fetch('/api/bm/fetch?uid=' + encodeURIComponent(uid))
-    .then(r => r.json())
-    .then(d => {
-      if (d.ok) {
-        st.innerHTML = '<div class=\"status ok\">\u2713 Saved as ' + d.path + ' (' + d.size + ' B)</div>';
-        loadBmList();
-      } else {
-        st.innerHTML = '<div class=\"status err\">\u2717 ' + d.error + '</div>';
-      }
-    })
-    .catch(e => { st.innerHTML = '<div class=\"status err\">Request failed: ' + e + '</div>'; });
-}
-
-function loadBmList() {
-  fetch('/api/bm/list')
-    .then(r => r.json())
-    .then(files => {
-      const el  = document.getElementById('bm-list');
-      const cnt = document.getElementById('bm-count');
-      cnt.textContent = '(' + files.length + ')';
-      if (!files.length) {
-        el.innerHTML = '<div class=\\"status info\\">No files yet.</div>';
-        return;
-      }
-      el.innerHTML = files.map(e => {
-        const sz   = e.size < 1024 ? e.size + ' B' : (e.size/1024).toFixed(1) + ' KB';
-        const name = e.path.split('/').pop();
-        return '<div class=\"file-entry\">' +
-               '<span class=\"file-name\">&#128222; ' + name + '</span>' +
-               '<span class=\"file-size\">' + sz + '</span>' +
-               '<button class=\"btn\" style=\"padding:4px 8px;font-size:.75em;background:#2196F3;color:#fff;margin-right:4px\"' +
-               'onclick=\"writeTagFromFile(\'' + e.path + '\')\">' +
-               '\u270F Write</button>' +
-               '<button class=\"btn btn-danger\" style=\"padding:4px 8px;font-size:.75em\"' +
-               'onclick=\"bmDelFile(\'' + e.path + '\')\">' +
-               '&#128465;</button></div>';
-      }).join('');
-    })
-    .catch(() => {});
-}
-
-// ── WiFi ────────────────────────────────────────────────────
-function loadWifiStatus() {
-  fetch('/api/status').then(r=>r.json()).then(d=>{
-    const el = document.getElementById('wstatus');
-    el.className = 'status ' + (d.wifi ? 'ok' : 'err');
-    el.innerHTML = d.wifi
-      ? `✅ Connected to <b>${d.ssid}</b><br>Device IP: <b>${d.ip}</b>`
-      : '❌ Not connected. Enter credentials below.';
-    document.getElementById('wifi-ssid').value = d.ssid || '';
-    fetch('/api/token').then(r=>r.json()).then(t=>{
-      document.getElementById('gh-token').value = t.token || '';
-    }).catch(()=>{});
-  }).catch(()=>{});
-}
-
-function saveWifi() {
-  const body = JSON.stringify({ssid:document.getElementById('wifi-ssid').value,
-                               pass:document.getElementById('wifi-pass').value});
-  fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body})
-  .then(r=>r.json()).then(d=>{
-    const el = document.getElementById('wstatus');
-    el.className = 'status '+(d.success?'ok':'err');
-    el.innerHTML = d.message;
-    if(d.success) setTimeout(loadWifiStatus, 5000);
-  });
-}
-
-function saveToken() {
-  const tok = document.getElementById('gh-token').value.trim();
-  fetch('/api/token',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({token:tok})})
-  .then(r=>r.json()).then(d=>{
-    const el = document.getElementById('wstatus');
-    el.className = 'status '+(d.success?'ok':'err');
-    el.innerHTML = d.message;
-  }).catch(()=>{});
-}
-
-function scanNets() {
-  document.getElementById('nets').innerHTML = '<div class="status info"><span class="spinner"></span>Scanning…</div>';
-  fetch('/api/scan').then(r=>r.json()).then(arr=>{
-    if(!arr.length){document.getElementById('nets').innerHTML='<div class="status info">No networks found</div>';return;}
-    document.getElementById('nets').innerHTML = arr.map(n=>
-      `<div style="padding:6px 10px;border-bottom:1px solid #21262d;cursor:pointer" onclick="document.getElementById('wifi-ssid').value='${n.ssid.replace(/'/g,"\\'")}'">`+
-      `📶 <b>${n.ssid}</b> <span style="color:#8b949e">(${n.rssi} dBm)</span></div>`
-    ).join('');
-  });
-}
-
-// ── GitHub browser ─────────────────────────────────────────
-function buildCrumb(path) {
-  let html = '<a onclick="githubNav(\'\')">Root</a>';
-  if(path){
-    let parts = path.split('/'), acc = '';
-    parts.forEach(p=>{
-      acc = acc ? acc+'/'+p : p;
-      const cp = acc;
-      html += ' / <a onclick="githubNav(\''+cp+'\')">'+p+'</a>';
-    });
-  }
-  document.getElementById('crumb').innerHTML = html;
-}
-
-function githubNav(path) {
-  curPath = path;
-  buildCrumb(path);
-  document.getElementById('gh-tree').innerHTML = '<div class="status info"><span class="spinner"></span>Loading…</div>';
-  fetch('/api/list?path='+encodeURIComponent(path))
-  .then(r=>r.json()).then(items=>{
-    let html = '<ul class="tree">';
-    if(path) html += `<li class="back" onclick="githubNav('${path.includes('/')?path.substring(0,path.lastIndexOf('/')):''}')"> Back</li>`;
-    items.forEach(it=>{
-      if(it.type==='dir'){
-        html += `<li class="dir" onclick="githubNav('${it.path}')"> ${it.name}</li>`;
-      } else if(it.name.endsWith('.bin')){
-        html += `<li class="file"> ${it.name}
-          <button class="btn" style="margin-left:auto;margin-top:0;padding:4px 10px"
-            onclick="dlDump('${it.path}','${it.name.replace(/'/g,"\\'")}')">\u2B07 Download</button></li>`;
-      }
-    });
-    html += '</ul>';
-    if(items.length===0) html = '<div class="status info">Empty folder</div>';
-    document.getElementById('gh-tree').innerHTML = html;
-  }).catch(e=>{
-    document.getElementById('gh-tree').innerHTML = '<div class="status err">Error: '+e+'</div>';
-  });
-}
-
-function dlDump(path, name) {
-  document.getElementById('dl-msg').innerHTML = '<div class="status info"><span class="spinner"></span>Downloading '+name+'…</div>';
-  fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({path,name})})
-  .then(r=>r.json()).then(d=>{
-    document.getElementById('dl-msg').innerHTML =
-      `<div class="status ${d.success?'ok':'err'}">${d.message}</div>`;
-  });
-}
-
-// ── Local files ────────────────────────────────────────────
-var localPath = '/';
-
-function loadLocal(dir) {
-  if(dir !== undefined) localPath = dir;
-  fetch('/api/files?dir='+encodeURIComponent(localPath))
-  .then(r=>r.json()).then(data=>{
-    let crumb = '<a onclick="loadLocal(\'\/\')" style="cursor:pointer">Root</a>';
-    if(localPath !== '/') {
-      const parts = localPath.split('/').filter(Boolean);
-      let cum = '';
-      parts.forEach((p,i)=>{
-        cum += '/'+p;
-        const cp = cum;
-        if(i < parts.length-1)
-          crumb += ' / <a onclick="loadLocal(\''+cp+'\')" style="cursor:pointer">'+p+'</a>';
-        else
-          crumb += ' / <strong>'+p+'</strong>';
-      });
-    }
-    document.getElementById('local-crumb').innerHTML = crumb;
-    const entries = data.entries || [];
-    if(!entries.length && localPath==='/'){
-      document.getElementById('local-list').innerHTML='<div class="status info">No tags yet. Use the Library tab.</div>';
-      return;
-    }
-    let html = '';
-    if(localPath !== '/'){
-      const par = localPath.lastIndexOf('/')>0 ? localPath.substring(0,localPath.lastIndexOf('/')) : '/';
-      html += '<div class="file-entry" onclick="loadLocal(\''+par+'\')" style="cursor:pointer"><span class="file-name">⬆ ..</span></div>';
-    }
-    entries.filter(e=>e.isDir).sort((a,b)=>a.name.localeCompare(b.name)).forEach(e=>{
-      const cp = localPath==='/' ? '/'+e.name : localPath+'/'+e.name;
-      html += '<div class="file-entry" onclick="loadLocal(\''+cp+'\')" style="cursor:pointer"><span class="file-name">📁 '+e.name+'</span></div>';
-    });
-    entries.filter(e=>!e.isDir).sort((a,b)=>a.name.localeCompare(b.name)).forEach(e=>{
-      const fp = localPath==='/' ? '/'+e.name : localPath+'/'+e.name;
-      const sz = e.size<1024 ? e.size+' B' : (e.size/1024).toFixed(1)+' KB';
-      html += '<div class="file-entry"><span class="file-name">💾 '+e.name+'</span><span class="file-size">'+sz+'</span><button class="btn" style="padding:4px 8px;font-size:.75em;background:#2196F3;color:#fff;margin-right:4px" onclick="writeTagFromFile(\''+fp+'\')">\u270F Write</button><button class="btn btn-danger" style="padding:4px 8px;font-size:.75em" onclick="delFile(\''+fp+'\')">🗑</button></div>';
-    });
-    if(localPath!=='/' && entries.filter(e=>!e.isDir).length===0 && entries.filter(e=>e.isDir).length===0){
-      html += '<div class="file-entry"><span class="file-name">📂 (empty)</span><button class="btn btn-danger" style="padding:4px 8px;font-size:.75em" onclick="delFolder(\''+localPath+'\')">🗑 Delete Folder</button></div>';
-    }
-    if(!html) html = '<div class="status info">Empty folder.</div>';
-    document.getElementById('local-list').innerHTML = html;
-  }).catch(e=>{
-    document.getElementById('local-list').innerHTML='<div class="status err">Error: '+e+'</div>';
-  });
-}
-
-function delFile(name) {
-  if(!confirm('Delete '+name+'?')) return;
-  fetch('/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({name})})
-  .then(()=>loadLocal());
-}
-
-function delFolder(name) {
-  if(!confirm('Delete folder '+name+'?')) return;
-  const par = name.lastIndexOf('/')>0 ? name.substring(0,name.lastIndexOf('/')) : '/';
-  fetch('/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({name})})
-  .then(()=>loadLocal(par));
-}
-
-function deleteAllTags() {
-  if(!confirm('Delete ALL dump tags and empty folders?\\nThis cannot be undone.')) return;
-  fetch('/api/deleteall',{method:'POST'})
-  .then(r=>r.json()).then(d=>{
-    alert('Deleted '+d.count+' tags');
-    loadStatus();
-  });
-}
-
-function writeTagFromFile(path) {
-  showWriteModal('Connecting\u2026');
-  fetch('/api/writetag', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path})})
-  .then(r=>r.json()).then(d=>{
-    if(!d.ok){ showWriteModal(null); alert('Error: '+d.message); return; }
-    showWriteModal('\ud83d\udce1 Place tag on RFID reader\u2026\n\u23f3 20 second window');
-    pollWriteState(0);
-  }).catch(e=>{ showWriteModal(null); alert('Request failed: '+e); });
-}
-
-function pollWriteState(n) {
-  if(n > 22) { showWriteModal(null); alert('Timed out waiting for tag.'); return; }
-  setTimeout(()=>{
-    fetch('/api/status').then(r=>r.json()).then(d=>{
-      if(d.app_state === 'DUMP_WRITE') { pollWriteState(n+1); return; }
-      showWriteModal(null);
-      alert(d.app_state === 'MAIN_MENU' ? 'Write complete \u2713' : 'Done (state: '+d.app_state+')');
-    }).catch(()=>pollWriteState(n+1));
-  }, 1000);
-}
-
-function showWriteModal(msg) {
-  let m = document.getElementById('write-modal');
-  if(!msg) { if(m) m.remove(); return; }
-  if(!m) {
-    m = document.createElement('div');
-    m.id = 'write-modal';
-    m.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.65);z-index:9999;display:flex;align-items:center;justify-content:center';
-    m.innerHTML='<div style="background:#1e1e2e;border:1px solid #444;border-radius:10px;padding:32px 40px;text-align:center;max-width:320px"><div id="write-modal-msg" style="white-space:pre-line;font-size:1.1em;color:#e0e0e0;margin-bottom:16px"></div><button class="btn btn-secondary" onclick="showWriteModal(null)">Cancel</button></div>';
-    document.body.appendChild(m);
-  }
-  document.getElementById('write-modal-msg').textContent = msg;
-}
-
-function handleDrop(e) {
-  e.preventDefault();
-  document.getElementById('drop-zone').classList.remove('drag-over');
-  const f = e.dataTransfer.files[0];
-  if(f) uploadFile(f);
-}
-
-function uploadFile(file) {
-  if(!file) return;
-  if(!file.name.toLowerCase().endsWith('.bin')) {
-    document.getElementById('upload-msg').innerHTML=
-      '<div class="status err">Only .bin files are accepted.</div>';
-    return;
-  }
-  const msg = document.getElementById('upload-msg');
-  msg.innerHTML='<div class="status info"><span class="spinner"></span>Uploading '+file.name+'…</div>';
-  const fd = new FormData();
-  fd.append('file', file, file.name);
-  fetch('/api/upload',{method:'POST',body:fd})
-  .then(r=>r.json()).then(d=>{
-    msg.innerHTML='<div class="status '+(d.success?'ok':'err')+'">'+d.message+'</div>';
-    if(d.success) loadLocal();
-  }).catch(err=>{
-    msg.innerHTML='<div class="status err">Upload error: '+err+'</div>';
-  });
-}
-
-// ── Status ─────────────────────────────────────────────────
-function loadStatus() {
-  fetch('/api/status').then(r=>r.json()).then(d=>{
-    document.getElementById('dev-status').innerHTML = `
-      <table class="tag-table">
-        <tr><td>WiFi</td><td>${d.wifi?'✅ '+d.ssid:'❌ Not connected'}</td></tr>
-        <tr><td>IP</td><td>${d.ip}</td></tr>
-        <tr><td>Mode</td><td>${d.ap_mode?'Access Point (AP)':'Station (STA)'}</td></tr>
-        <tr><td>Free Heap</td><td>${d.heap} bytes</td></tr>
-        <tr><td>FAT</td><td>${d.fat_used / 1024} / ${d.fat_total / 1024} kbytes</td></tr>
-        <tr><td>Tag Dumps</td><td>${d.dump_count||0} files</td></tr>
-        <tr><td>Last Written Tag</td><td>${d.selected_dump||'— none —'}</td></tr>
-      </table>`;
-
-    if(d.last_tag && d.last_tag.valid) {
-      const t = d.last_tag;
-      const sw = `<span class="swatch" style="background:#${t.colorR.toString(16).padStart(2,'0')}${t.colorG.toString(16).padStart(2,'0')}${t.colorB.toString(16).padStart(2,'0')}"></span>`;
-      document.getElementById('tag-table').innerHTML = `
-        <tr><td>UID</td><td>${t.uid}</td></tr>
-        <tr><td>Type</td><td>${t.filamentType}</td></tr>
-        <tr><td>Sub-type</td><td>${t.detailedType}</td></tr>
-        <tr><td>Variant</td><td>${t.variantId}</td></tr>
-        <tr><td>Material ID</td><td>${t.materialId}</td></tr>
-        <tr><td>Color</td><td>#${t.colorR.toString(16).padStart(2,'0').toUpperCase()}${t.colorG.toString(16).padStart(2,'0').toUpperCase()}${t.colorB.toString(16).padStart(2,'0').toUpperCase()} ${sw}</td></tr>
-        <tr><td>Spool weight</td><td>${t.spoolWeight} g</td></tr>
-        <tr><td>Diameter</td><td>${t.diameter.toFixed(2)} mm</td></tr>
-        <tr><td>Length</td><td>${t.filamentLength} m</td></tr>
-        <tr><td>Nozzle temp</td><td>${t.minNozzleTemp}–${t.maxNozzleTemp} °C</td></tr>
-        <tr><td>Bed temp</td><td>${t.bedTemp} °C</td></tr>
-        <tr><td>Dry temp/time</td><td>${t.dryTemp} °C / ${t.dryTime} h</td></tr>`;
-      document.getElementById('last-tag-card').style.display='block';
-    }
-  });
-}
-
-loadWifiStatus();
-</script>
-</body>
-</html>
-)HTMLRAW";
+// ---------------------------------------------------------------------------
+//  Embedded web interface (React/Vite build, gzip assets in src/web_assets.cpp)
+// ---------------------------------------------------------------------------
 
 // ──────────────────────────────────────────────────────────────
 //  Web server – API handlers
@@ -3416,29 +2668,94 @@ static void tagInfoToJson(JsonObject obj, const TagInfo* t) {
   }
 }
 
+// ---- Device / network snapshot helpers (shared by /api/meta, /api/status) ----
+static void addMetaFields(JsonObject o) {
+  o["name"] = APP_NAME;
+  o["version"] = FIRMWARE_VERSION;
+  o["build"] = __DATE__ " " __TIME__;
+  o["chip"] = String(ESP.getChipModel()) + " rev " + String(ESP.getChipRevision());
+  o["mac"] = WiFi.macAddress();
+  o["uptimeSec"] = static_cast<uint32_t>(esp_timer_get_time() / 1000000ULL);
+  o["heapFree"] = ESP.getFreeHeap();
+  o["heapTotal"] = ESP.getHeapSize();
+  o["psramFree"] = ESP.getFreePsram();
+  o["psramTotal"] = ESP.getPsramSize();
+  const esp_partition_t *part = esp_ota_get_running_partition();
+  o["flashUsed"] = ESP.getSketchSize();
+  o["flashTotal"] = part ? part->size : ESP.getFreeSketchSpace();
+  o["webBuild"] = WEB_BUILD_ID;
+}
+
+static void addNetworkFields(JsonObject o) {
+  bool sta = (WiFi.status() == WL_CONNECTED);
+  bool ap = apMode || (WiFi.getMode() == WIFI_AP);
+  o["mode"] = sta ? "sta" : (ap ? "ap" : "offline");
+  o["staConnected"] = sta;
+  o["ssid"] = sta ? WiFi.SSID() : String("");
+  o["ip"] = sta ? WiFi.localIP().toString() : String("");
+  o["rssi"] = sta ? WiFi.RSSI() : 0;
+  o["hostname"] = HOSTNAME;
+  o["apActive"] = ap;
+  o["apSsid"] = ap ? String(AP_SSID) : String("");
+  o["apIp"] = ap ? WiFi.softAPIP().toString() : String("");
+  o["stationConfigured"] = (wifiSSID.length() > 0);
+}
+
+void apiMeta() {
+  DBGLN("[HTTP]  GET /api/meta");
+  JsonDocument doc;
+  addMetaFields(doc.to<JsonObject>());
+  String out;
+  serializeJson(doc, out);
+  httpServer.send(200, "application/json", out);
+}
+
 void apiStatus() {
   DBGLN("[HTTP]  GET /api/status");
-  DynamicJsonDocument doc(1280);
-  doc["wifi"] = (WiFi.status() == WL_CONNECTED);
-  doc["ssid"] = wifiSSID;
-  doc["ip"] = apMode ? "192.168.4.1" : WiFi.localIP().toString();
-  doc["ap_mode"] = apMode;
-  doc["heap"] = (int)ESP.getFreeHeap();
-  doc["fat_total"] = (int)FFat.totalBytes();
-  doc["fat_used"] = (int)FFat.usedBytes();
-  doc["selected_dump"] = String(selectedDumpPath);
+  JsonDocument doc;
+  JsonObject root = doc.to<JsonObject>();
+  addMetaFields(root["meta"].to<JsonObject>());
+  addNetworkFields(root["network"].to<JsonObject>());
+
+  JsonObject storage = root["storage"].to<JsonObject>();
+  storage["fatTotal"] = (int)FFat.totalBytes();
+  storage["fatUsed"] = (int)FFat.usedBytes();
   int dumps = 0; countDumpFiles("/", dumps);
-  doc["dump_count"] = dumps;
+  storage["dumpCount"] = dumps;
+  storage["selectedDump"] = String(selectedDumpPath);
+
   static const char* stateNames[] = {
     "MAIN_MENU", "READ_TAG", "SHOW_TAG", "CLONE_SRC", "CLONE_TGT",
     "DUMP_SELECT", "DUMP_WRITE", "WIFI_INFO", "GH_BROWSE", "GH_DOWNLOAD",
-    "BM_BROWSE", "BM_DOWNLOAD", "BM_CAT_BROWSE", "OTA_UPDATE"
+    "BM_BROWSE", "BM_DOWNLOAD", "BM_CAT_BROWSE", "OTA_UPDATE", "GEN4_MANAGE"
   };
-  doc["app_state"] = stateNames[(int)appState];
+  int stateIdx = (int)appState;
+  root["appState"] = (stateIdx >= 0 && stateIdx < (int)(sizeof(stateNames) / sizeof(stateNames[0])))
+                       ? stateNames[stateIdx] : "MAIN_MENU";
 
-  JsonObject ltObj = doc.createNestedObject("last_tag");
+  JsonObject ltObj = root["lastTag"].to<JsonObject>();
   tagInfoToJson(ltObj, &currentTag);
 
+  root["githubTokenSet"] = (ghToken.length() > 0);
+  root["wifiPassSet"] = (wifiPass.length() > 0);
+
+  String out;
+  serializeJson(doc, out);
+  httpServer.send(200, "application/json", out);
+}
+
+void apiConfig() {
+  DBGLN("[HTTP]  GET /api/config");
+  JsonDocument doc;
+  JsonObject root = doc.to<JsonObject>();
+  JsonObject wifi = root["wifi"].to<JsonObject>();
+  wifi["ssid"] = wifiSSID;
+  wifi["passSet"] = (wifiPass.length() > 0);
+  wifi["hostname"] = HOSTNAME;
+  wifi["apSsid"] = AP_SSID;
+  wifi["apIp"] = "192.168.4.1";
+  JsonObject github = root["github"].to<JsonObject>();
+  github["tokenSet"] = (ghToken.length() > 0);
   String out;
   serializeJson(doc, out);
   httpServer.send(200, "application/json", out);
@@ -3446,31 +2763,53 @@ void apiStatus() {
 
 void apiWifi() {
   DBGF("[HTTP]  POST /api/wifi  method=%d\n", httpServer.method());
-  DynamicJsonDocument doc(256);
-  deserializeJson(doc, httpServer.arg("plain"));
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, httpServer.arg("plain"));
   String ssid = doc["ssid"] | "";
-  String pass = doc["pass"] | "";
+  ssid.trim();
+  // "pass" absent: keep the stored password for the current SSID (matches UI
+  // hint "Leer lassen, um das gespeicherte Passwort zu behalten").
+  bool hasPass = !doc["pass"].isNull();
+  String pass = hasPass ? doc["pass"].as<String>() : String("");
+  if (!hasPass && ssid == wifiSSID) pass = wifiPass;
 
-  DynamicJsonDocument resp(128);
-  if (ssid.isEmpty()) {
+  JsonDocument resp;
+  bool ok = false;
+  if (err) {
     resp["success"] = false;
-    resp["message"] = "SSID cannot be empty";
+    resp["message"] = "Ungültige Anfrage.";
+  } else if (ssid.isEmpty()) {
+    resp["success"] = false;
+    resp["message"] = "Bitte einen WLAN-Namen angeben.";
+  } else if (ssid.length() > 32) {
+    resp["success"] = false;
+    resp["message"] = "Der WLAN-Name darf maximal 32 Zeichen lang sein.";
+  } else if (pass.length() > 64) {
+    resp["success"] = false;
+    resp["message"] = "Das WLAN-Passwort ist zu lang.";
   } else {
     wifiSaveCreds(ssid, pass);
     resp["success"] = true;
-    resp["message"] = "Saved! Reconnecting in background";
+    resp["message"] = "WLAN gespeichert – Verbindung wird neu aufgebaut.";
+    ok = true;
   }
   String out;
   serializeJson(resp, out);
   httpServer.send(200, "application/json", out);
 
-  if (!ssid.isEmpty()) {
+  if (ok) {
     delay(300);
     WiFi.disconnect(true);
     delay(300);
     if (wifiConnect()) {
       apMode = false;
       Serial.println("Reconnected: " + WiFi.localIP().toString());
+    } else {
+      // Wrong credentials / AP unreachable: fall back to the setup hotspot so
+      // the web UI stays reachable for another attempt.
+      Serial.println("[WiFi]  Connection failed - starting hotspot fallback");
+      apMode = false;
+      wifiStartAP();
     }
   }
 }
@@ -3479,12 +2818,14 @@ void apiScan() {
   DBGLN("[HTTP]  GET /api/scan");
   WiFi.scanDelete();
   int n = WiFi.scanNetworks(false, false, false, 200);
-  DynamicJsonDocument doc(2048);
+  JsonDocument doc;
   JsonArray arr = doc.to<JsonArray>();
-  for (int i = 0; i < n && i < 20; i++) {
-    JsonObject o = arr.createNestedObject();
+  for (int i = 0; i < n && i < 30; i++) {
+    JsonObject o = arr.add<JsonObject>();
     o["ssid"] = WiFi.SSID(i);
     o["rssi"] = WiFi.RSSI(i);
+    o["auth"] = (int)WiFi.encryptionType(i);
+    o["channel"] = (int)WiFi.channel(i);
   }
   String out;
   serializeJson(doc, out);
@@ -3494,8 +2835,9 @@ void apiScan() {
 // ── GitHub token API ──────────────────────────────────────────────────────
 void apiTokenGet() {
   DBGLN("[HTTP]  GET /api/token");
-  DynamicJsonDocument doc(128);
-  doc["token"] = ghToken;
+  // Never return the token itself - only whether one is stored.
+  JsonDocument doc;
+  doc["tokenSet"] = (ghToken.length() > 0);
   String out;
   serializeJson(doc, out);
   httpServer.send(200, "application/json", out);
@@ -3503,17 +2845,17 @@ void apiTokenGet() {
 
 void apiTokenSet() {
   DBGLN("[HTTP]  POST /api/token");
-  DynamicJsonDocument doc(256);
+  JsonDocument doc;
   deserializeJson(doc, httpServer.arg("plain"));
   String token = doc["token"] | "";
   token.trim();
   ghTokenSave(token);
-  DynamicJsonDocument resp(128);
+  JsonDocument resp;
   resp["success"] = true;
   if (token.length() > 0)
-    resp["message"] = "Token saved (" + String(token.length()) + " chars)";
+    resp["message"] = "GitHub-Token gespeichert (" + String(token.length()) + " Zeichen).";
   else
-    resp["message"] = "Token cleared";
+    resp["message"] = "GitHub-Token entfernt.";
   String out;
   serializeJson(resp, out);
   httpServer.send(200, "application/json", out);
@@ -3751,9 +3093,9 @@ void apiUploadHandler() {
 }
 
 void apiUploadDone() {
-  DynamicJsonDocument doc(128);
+  JsonDocument doc;
   doc["success"] = uploadOk;
-  doc["message"] = uploadOk ? "File uploaded successfully." : "Upload failed â check filename / FAT space.";
+  doc["message"] = uploadOk ? "Datei hochgeladen." : "Upload fehlgeschlagen – Dateiname und FAT-Speicher prüfen.";
   String out;
   serializeJson(doc, out);
   httpServer.send(200, "application/json", out);
@@ -3842,11 +3184,101 @@ static bool semverGt(const String& a, const String& b);
 
 // POST /api/ota/update  — download and flash, then reboot
 
+// POST /api/system/reboot - restart the device from the web UI.
+void apiSystemReboot() {
+  DBGLN("[HTTP]  POST /api/system/reboot");
+  if (appState == S_DUMP_WRITE) {
+    httpServer.send(409, "application/json",
+                    "{\"ok\":false,\"error\":\"Während eines Schreibvorgangs kann das Gerät nicht neu gestartet werden.\"}");
+    return;
+  }
+  httpServer.send(200, "application/json", "{\"ok\":true}");
+  delay(600);
+  ESP.restart();
+}
+
+// ---- Static web UI assets + SPA / captive-portal fallback -------------------
+static void serveWebAsset(const WebAsset *asset) {
+  if (!asset || !asset->data || asset->length == 0) {
+    httpServer.send(404, "text/plain", "");
+    return;
+  }
+  httpServer.sendHeader("Content-Encoding", "gzip");
+  httpServer.sendHeader("Cache-Control", "no-cache");
+  httpServer.send_P(200, asset->content_type,
+                    reinterpret_cast<const char *>(asset->data), asset->length);
+}
+
+static void redirectWeb(const char *location) {
+  httpServer.sendHeader("Location", location, true);
+  httpServer.send(302, "text/html; charset=utf-8",
+                  String("<html><body><a href=\"") + location + "\">Weiter</a></body></html>");
+}
+
+static void handleWebNotFound() {
+  HTTPMethod method = httpServer.method();
+  if (method == HTTP_OPTIONS) {
+    httpServer.send(204, "text/plain", "");
+    return;
+  }
+
+  String path = httpServer.uri();
+  // Legacy bookmarks / old tab URLs -> new hash routes
+  if (path == "/config" || path == "/config/wifi" || path == "/settings" || path == "/wifi") {
+    redirectWeb("/#/config");
+    return;
+  }
+  if (path == "/local" || path == "/library" || path == "/files") {
+    redirectWeb("/#/local");
+    return;
+  }
+  if (path == "/github" || path == "/gh") {
+    redirectWeb("/#/github");
+    return;
+  }
+  if (path == "/bambuman" || path == "/bm") {
+    redirectWeb("/#/bambuman");
+    return;
+  }
+  if (path == "/system" || path == "/status") {
+    redirectWeb("/#/system");
+    return;
+  }
+  if (path == "/ota" || path == "/update" || path == "/firmware") {
+    redirectWeb("/#/firmware");
+    return;
+  }
+
+  if (method == HTTP_GET || method == HTTP_HEAD) {
+    const WebAsset *asset = webAssetFind(path.c_str());
+    if (!asset && path == "/favicon.ico") asset = webAssetFind("/favicon.png");
+    if (asset) {
+      serveWebAsset(asset);
+      return;
+    }
+    if (path.startsWith("/api/")) {
+      httpServer.send(404, "application/json", "{\"error\":\"Unbekannter API-Endpunkt.\"}");
+      return;
+    }
+    if (apMode && WiFi.getMode() == WIFI_AP) {
+      // Captive-portal probes in hotspot mode -> device root.
+      redirectWeb("http://192.168.4.1/");
+      return;
+    }
+    const WebAsset *index = webAssetFind("/");
+    if (index) {
+      serveWebAsset(index);
+      return;
+    }
+  }
+
+  httpServer.send(404, "text/plain", "Nicht gefunden.");
+}
+
 void setupHTTPServer() {
-  httpServer.on("/", HTTP_GET, []() {
-    httpServer.send_P(200, "text/html", INDEX_HTML);
-  });
+  httpServer.on("/api/meta", HTTP_GET, apiMeta);
   httpServer.on("/api/status", HTTP_GET, apiStatus);
+  httpServer.on("/api/config", HTTP_GET, apiConfig);
   httpServer.on("/api/wifi", HTTP_POST, apiWifi);
   httpServer.on("/api/token", HTTP_GET, apiTokenGet);
   httpServer.on("/api/token", HTTP_POST, apiTokenSet);
@@ -3864,6 +3296,8 @@ void setupHTTPServer() {
   httpServer.on("/api/bm/catalog", HTTP_GET,  apiBmCatalog);
   httpServer.on("/api/ota/check",  HTTP_GET,  apiOtaCheck);
   httpServer.on("/api/ota/update", HTTP_POST, apiOtaUpdate);
+  httpServer.on("/api/system/reboot", HTTP_POST, apiSystemReboot);
+  httpServer.onNotFound(handleWebNotFound);
   httpServer.enableCORS(true);
   httpServer.begin();
   Serial.println("HTTP server started.");

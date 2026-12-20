@@ -80,7 +80,7 @@ void apiWriteTag() {
   DynamicJsonDocument resp(256);
   if (path.isEmpty()) {
     resp["ok"] = false;
-    resp["message"] = "path required";
+    resp["message"] = "Pfad erforderlich.";
     String out;
     serializeJson(resp, out);
     httpServer.send(400, "application/json", out);
@@ -90,7 +90,7 @@ void apiWriteTag() {
   if (!f || f.size() != DUMP_SIZE) {
     if (f) f.close();
     resp["ok"] = false;
-    resp["message"] = "File not found or wrong size";
+    resp["message"] = "Datei nicht gefunden oder ungültige Größe (1024 Bytes erwartet).";
     String out;
     serializeJson(resp, out);
     httpServer.send(404, "application/json", out);
@@ -103,7 +103,7 @@ void apiWriteTag() {
   g_webWrite = true;           // flag: show OLED progress during write
   appState = S_DUMP_WRITE;
   resp["ok"] = true;
-  resp["message"] = "Place tag on RFID reader within 20 s";
+  resp["message"] = "Tag innerhalb von 20 s auf den Reader legen.";
   String out;
   serializeJson(resp, out);
   httpServer.send(200, "application/json", out);

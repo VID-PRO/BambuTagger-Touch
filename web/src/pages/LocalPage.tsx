@@ -1,0 +1,402 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronRight, FileDigit, Folder, FolderOpen, PenLine, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
+import { PageHeader, PageLoading } from '../components/PageHeader';
+import { WriteTagModal } from '../components/WriteTagModal';
+import { Badge, Button, Callout, Card, Modal, Spinner } from '../components/ui';
+import { filenameFromPath, formatBytes, parentPath } from '../lib/format';
+import { useTouch } from '../lib/store';
+import type { FileEntry } from '../lib/types';
+
+export function LocalPage() {
+  const k = useTouch();
+  const backend = k.backend;
+  const [path, setPath] = useState('/');
+  const [entries, setEntries] = useState<FileEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<{ path: string; name: string; isDir: boolean } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
+
+  const [writeTarget, setWriteTarget] = useState<{ path: string; name: string } | null>(null);
+
+  const load = useCallback(
+    async (dir: string, background = false) => {
+      if (!backend) return;
+      if (!background) setLoading(true);
+      setError(null);
+      try {
+        const res = await backend.listFiles(dir);
+        const sorted = [...(res.entries || [])].sort(
+          (a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name),
+        );
+        setEntries(sorted);
+        setPath(res.path || dir);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (!background) setLoading(false);
+      }
+    },
+    [backend],
+  );
+
+  useEffect(() => {
+    if (!backend) return;
+    setPath('/');
+  }, [backend]);
+
+  useEffect(() => {
+    if (!backend) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    backend
+      .listFiles(path)
+      .then((res) => {
+        if (cancelled) return;
+        const sorted = [...(res.entries || [])].sort(
+          (a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name),
+        );
+        setEntries(sorted);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backend, path]);
+
+  if (!k.status) return <PageLoading />;
+
+  const parts = path.split('/').filter(Boolean);
+  const navigate = (next: string) => {
+    const clean = next === '/' ? '/' : `/${next.replace(/^\/+|\/+$/g, '')}`;
+    if (clean === path) void load(clean, true);
+    else setPath(clean);
+  };
+
+  const refresh = () => {
+    void load(path, true);
+    void k.refresh();
+  };
+
+  const upload = async (file: File | null | undefined) => {
+    if (!file || !backend) return;
+    setUploadError(null);
+    if (!file.name.toLowerCase().endsWith('.bin')) {
+      setUploadError('Bitte eine Tag-Dump-Datei im .bin-Format auswählen.');
+      return;
+    }
+    setUploadBusy(true);
+    try {
+      const res = await backend.uploadFile(file);
+      if (!res.success) {
+        setUploadError(res.message || 'Upload fehlgeschlagen.');
+        k.toast(res.message || 'Upload fehlgeschlagen.', 'error');
+        return;
+      }
+      k.toast(res.message || 'Datei hochgeladen.', 'ok');
+      if (path !== '/') setPath('/');
+      else await load('/', true);
+      await k.refresh();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setUploadError(msg);
+      k.toast(msg, 'error');
+    } finally {
+      setUploadBusy(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || !backend) return;
+    setDeleting(true);
+    try {
+      const res = await backend.deletePath(deleteTarget.path);
+      if (res.success) {
+        k.toast(deleteTarget.isDir ? 'Ordner gelöscht.' : 'Datei gelöscht.', 'ok');
+        setDeleteTarget(null);
+        await load(path, true);
+        await k.refresh();
+      } else {
+        k.toast(
+          deleteTarget.isDir ? 'Ordner konnte nicht gelöscht werden – er ist möglicherweise nicht leer.' : 'Datei konnte nicht gelöscht werden.',
+          'error',
+        );
+      }
+    } catch (e) {
+      k.toast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const confirmDeleteAll = async () => {
+    if (!backend) return;
+    setDeletingAll(true);
+    try {
+      const res = await backend.deleteAll();
+      setDeleteAllOpen(false);
+      k.toast(`${res.count} Tag-Dumps gelöscht.`, 'ok');
+      if (path !== '/') setPath('/');
+      else await load('/', true);
+      await k.refresh();
+    } catch (e) {
+      k.toast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setDeletingAll(false);
+    }
+  };
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="LOKALE BIBLIOTHEK · FAT-SPEICHER"
+        title={
+          <>
+            Deine Tag-Dumps. <span className="accent">Lokal verfügbar.</span>
+          </>
+        }
+        lead="Verwalte die Tag-Dumps auf dem Gerät: durchsuche Ordner, lade .bin-Dateien hoch, beschreibe direkt einen Tag oder lösche nicht mehr benötigte Dateien."
+      />
+
+      <Card
+        eyebrow="HOCHLADEN"
+        title="Tag-Dump hinzufügen"
+        subtitle="Lade eine passende .bin-Datei (MIFARE Classic 1K, 1024 Bytes) in den Stammordner des FAT-Speichers."
+      >
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".bin,application/octet-stream"
+          hidden
+          onChange={(e) => {
+            void upload(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+        <div
+          role="button"
+          tabIndex={0}
+          className={`drop-zone ${dragging ? 'is-dragging' : ''}`}
+          onClick={() => !uploadBusy && fileRef.current?.click()}
+          onKeyDown={(e) => {
+            if ((e.key === 'Enter' || e.key === ' ') && !uploadBusy) fileRef.current?.click();
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            void upload(e.dataTransfer.files?.[0]);
+          }}
+        >
+          {uploadBusy ? <Spinner size={26} /> : <UploadCloud size={28} />}
+          <strong>{uploadBusy ? 'Datei wird hochgeladen …' : 'Tag-Dump hier ablegen oder auswählen'}</strong>
+          <span className="muted small">.bin-Datei · wird im Stammverzeichnis gespeichert</span>
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<FolderOpen size={14} />}
+            loading={uploadBusy}
+            onClick={(e) => {
+              e.stopPropagation();
+              fileRef.current?.click();
+            }}
+          >
+            Datei auswählen
+          </Button>
+        </div>
+        {uploadError && (
+          <Callout tone="danger" title="Upload fehlgeschlagen">
+            {uploadError}
+          </Callout>
+        )}
+      </Card>
+
+      <Card
+        eyebrow="FAT-BIBLIOTHEK"
+        title={parts.length === 0 ? 'Stammverzeichnis' : parts[parts.length - 1]}
+        subtitle="Ordner öffnen, Dateien beschreiben oder entfernen."
+        action={
+          <Button variant="outline" size="sm" icon={<RefreshCw size={14} />} onClick={refresh} loading={loading && entries.length > 0}>
+            Aktualisieren
+          </Button>
+        }
+      >
+        <div className="breadcrumb-bar" aria-label="Pfad">
+          <button type="button" className={`crumb-btn ${parts.length === 0 ? 'is-current' : ''}`} onClick={() => navigate('/')}>
+            FAT
+          </button>
+          {parts.map((part, index) => {
+            const next = '/' + parts.slice(0, index + 1).join('/');
+            return (
+              <span key={next} className="inline-flex gap-xs">
+                <ChevronRight size={14} className="muted" />
+                <button
+                  type="button"
+                  className={`crumb-btn ${index === parts.length - 1 ? 'is-current' : ''}`}
+                  onClick={() => navigate(next)}
+                >
+                  {part}
+                </button>
+              </span>
+            );
+          })}
+        </div>
+
+        {k.status.storage.dumpCount > 0 && (
+          <div className="hero-actions" style={{ marginTop: 4 }}>
+            <Button variant="danger-ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => setDeleteAllOpen(true)}>
+              Alle Tag-Dumps löschen
+            </Button>
+          </div>
+        )}
+
+        {error && (
+          <Callout tone="danger" title="Ordner konnte nicht geladen werden">
+            {error}
+          </Callout>
+        )}
+
+        {loading ? (
+          <div className="file-loading">
+            <Spinner size={20} /> Lade Ordner …
+          </div>
+        ) : error ? null : entries.length === 0 ? (
+          <Callout tone="info" title="Dieser Ordner ist leer">
+            Lade oben eine .bin-Datei hoch oder lade Dumps über die GitHub- bzw. BambuMan-Bibliothek herunter.
+          </Callout>
+        ) : (
+          <div className="file-list">
+            {entries.map((entry) => {
+              const fullPath = path === '/' ? `/${entry.name}` : `${path}/${entry.name}`;
+              return (
+                <div key={`${entry.name}-${entry.isDir}`} className="file-row">
+                  <span className={`file-icon ${entry.isDir ? 'is-dir' : ''}`}>
+                    {entry.isDir ? <Folder size={18} /> : <FileDigit size={18} />}
+                  </span>
+                  <div className="file-copy">
+                    <div className="file-name">{entry.name}</div>
+                    <div className="file-meta">
+                      {entry.isDir ? 'Ordner' : `${formatBytes(entry.size)}${entry.size === 1024 ? ' · MIFARE 1K Dump' : ''}`}
+                    </div>
+                  </div>
+                  {entry.isDir ? (
+                    <>
+                      <Badge tone="neutral">Ordner</Badge>
+                      <div className="file-actions">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          icon={<FolderOpen size={14} />}
+                          onClick={() => navigate(fullPath)}
+                        >
+                          Öffnen
+                        </Button>
+                        <Button
+                          variant="danger-ghost"
+                          size="sm"
+                          icon={<Trash2 size={14} />}
+                          onClick={() => setDeleteTarget({ path: fullPath, name: entry.name, isDir: true })}
+                        >
+                          Löschen
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="file-actions">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        icon={<PenLine size={14} />}
+                        onClick={() => setWriteTarget({ path: fullPath, name: entry.name })}
+                      >
+                        Tag schreiben
+                      </Button>
+                      <Button
+                        variant="danger-ghost"
+                        size="sm"
+                        icon={<Trash2 size={14} />}
+                        onClick={() => setDeleteTarget({ path: fullPath, name: entry.name, isDir: false })}
+                      >
+                        Löschen
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      <WriteTagModal
+        open={Boolean(writeTarget)}
+        path={writeTarget?.path || ''}
+        name={writeTarget?.name || ''}
+        onClose={() => setWriteTarget(null)}
+        onDone={() => void load(path, true)}
+      />
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={deleteTarget?.isDir ? 'Ordner löschen?' : 'Datei löschen?'}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+              Abbrechen
+            </Button>
+            <Button variant="danger" icon={<Trash2 size={16} />} loading={deleting} onClick={() => void confirmDelete()}>
+              Löschen
+            </Button>
+          </>
+        }
+      >
+        <p>
+          {deleteTarget?.isDir ? 'Der Ordner ' : 'Die Datei '}
+          <code>{deleteTarget?.name}</code>
+          {deleteTarget?.isDir
+            ? ' wird unwiderruflich gelöscht. Leere Ordner können entfernt werden; nicht leere Ordner müssen zuerst geleert werden.'
+            : ' wird unwiderruflich vom FAT-Speicher gelöscht.'}
+        </p>
+      </Modal>
+
+      <Modal
+        open={deleteAllOpen}
+        title="Alle Tag-Dumps löschen?"
+        onClose={() => !deletingAll && setDeleteAllOpen(false)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteAllOpen(false)} disabled={deletingAll}>
+              Abbrechen
+            </Button>
+            <Button variant="danger" icon={<Trash2 size={16} />} loading={deletingAll} onClick={() => void confirmDeleteAll()}>
+              Alle löschen
+            </Button>
+          </>
+        }
+      >
+        <p>
+          Alle Tag-Dumps auf dem Gerät – einschließlich heruntergeladener Bibliotheks-Dumps – sowie leere Ordner werden unwiderruflich gelöscht. Dieser Vorgang kann nicht rückgängig gemacht werden.
+        </p>
+      </Modal>
+    </>
+  );
+}
