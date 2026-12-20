@@ -11,6 +11,20 @@ Designed for the **Guition JC8048W550** 5.0" 800×480 capacitive-touch display w
 
 ---
 
+## Screenshots
+
+| Local Library & upload | BambuMan Library & search |
+| --- | --- |
+| [![BambuTagger-Touch Local Library web UI with upload area, folders and stored tag files](docs/screenshots/local-library.png)](docs/screenshots/local-library.png) | [![BambuMan Library web UI with catalog search results and fetch-by-UID form](docs/screenshots/bambuman-library.png)](docs/screenshots/bambuman-library.png) |
+| **GitHub Library** | **System & last read tag** |
+| [![GitHub Library web UI browsing repository folders and tag files](docs/screenshots/github-library.png)](docs/screenshots/github-library.png) | [![System tab with device status, memory, FAT usage and last read tag details](docs/screenshots/system.png)](docs/screenshots/system.png) |
+| **OTA update** | **WiFi & GitHub token configuration** |
+| [![OTA Update tab with firmware versions and update check](docs/screenshots/ota.png)](docs/screenshots/ota.png) | [![Config tab with WiFi status, network scan and GitHub API token](docs/screenshots/config.png)](docs/screenshots/config.png) |
+
+Screenshots show the embedded web UI with example data.
+
+---
+
 ## Features
 
 | Category | Details |
