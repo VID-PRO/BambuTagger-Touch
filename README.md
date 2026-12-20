@@ -1,25 +1,63 @@
-# <img alt="logo" src="Logo/bambutagger.png" height="36" /> BambuTagger-Touch
+<p align="center">
+  <img src="Logo/klein.png" alt="BambuTagger" width="220">
+</p>
 
-An ESP32-based tool for reading, cloning, and writing Bambu Lab filament spool RFID tags.  
-Designed for the **Guition JC8048W550** 5.0" 800×480 capacitive-touch display with a dedicated RC522 RFID module on the HSPI bus.
-
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/G8M220JASY)
+<h1 align="center">BambuTagger-Touch</h1>
 
 <p align="center">
-<img alt="BambuTagger" src="Pics/BambuTagger-Touch.jpg" width="400">
+  <strong>Read, clone and write Bambu Lab filament spool RFID tags</strong><br>
+  Guition JC8048W550 5″ 800×480 touch UI · RC522 RFID · built-in web library manager
 </p>
+
+<p align="center">
+  <a href="https://www.bambutagger.de"><img alt="BambuTagger" src="https://img.shields.io/badge/BambuTagger-Project-00C64D?style=flat-square"></a>
+  <img alt="Platform" src="https://img.shields.io/badge/Platform-ESP32--S3-2D2D2D?style=flat-square">
+  <img alt="Framework" src="https://img.shields.io/badge/Framework-Arduino-2D2D2D?style=flat-square">
+  <img alt="Web UI" src="https://img.shields.io/badge/Web_UI-Embedded_HTML-E34F26?style=flat-square">
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square"></a>
+  <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/local-library.png"><img src="docs/screenshots/local-library.png" alt="BambuTagger-Touch Local Library web UI with upload area, folders and stored tag files" width="640"></a><br>
+  <sub><b>Web UI · Local Library</b> — upload, browse and write tags from the local FAT library (example data).</sub>
+</p>
+
+> [!NOTE]
+> Independent community project — not affiliated with or endorsed by Bambu Lab. Bambu Lab trademarks and spool tag data formats are the property of their respective owners.
 
 ---
 
 ## Screenshots
 
-| Local Library & upload | BambuMan Library & search |
-| --- | --- |
-| [![BambuTagger-Touch Local Library web UI with upload area, folders and stored tag files](docs/screenshots/local-library.png)](docs/screenshots/local-library.png) | [![BambuMan Library web UI with catalog search results and fetch-by-UID form](docs/screenshots/bambuman-library.png)](docs/screenshots/bambuman-library.png) |
-| **GitHub Library** | **System & last read tag** |
-| [![GitHub Library web UI browsing repository folders and tag files](docs/screenshots/github-library.png)](docs/screenshots/github-library.png) | [![System tab with device status, memory, FAT usage and last read tag details](docs/screenshots/system.png)](docs/screenshots/system.png) |
-| **OTA update** | **WiFi & GitHub token configuration** |
-| [![OTA Update tab with firmware versions and update check](docs/screenshots/ota.png)](docs/screenshots/ota.png) | [![Config tab with WiFi status, network scan and GitHub API token](docs/screenshots/config.png)](docs/screenshots/config.png) |
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/bambuman-library.png"><img src="docs/screenshots/bambuman-library.png" alt="BambuMan Library web UI with catalog search results and fetch-by-UID form" width="380"></a><br>
+      <sub><b>BambuMan Library</b> — sync catalog, search by material or colour, download and write tags</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/github-library.png"><img src="docs/screenshots/github-library.png" alt="GitHub Library web UI browsing repository folders and tag files" width="380"></a><br>
+      <sub><b>GitHub Library</b> — browse the Bambu Lab RFID Library and download dump files to FAT</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/system.png"><img src="docs/screenshots/system.png" alt="System tab with device status, memory, FAT usage and last read tag details" width="380"></a><br>
+      <sub><b>System &amp; last read tag</b> — WiFi, IP, heap, FAT usage, tag dumps and last read tag details</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/ota.png"><img src="docs/screenshots/ota.png" alt="OTA Update tab with firmware versions and update check" width="380"></a><br>
+      <sub><b>OTA Update</b> — check GitHub releases and flash firmware over the air</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="docs/screenshots/config.png"><img src="docs/screenshots/config.png" alt="Config tab with WiFi status, network scan and GitHub API token" width="380"></a><br>
+      <sub><b>WiFi &amp; token configuration</b> — WiFi scan and connect plus GitHub API token management</sub>
+    </td>
+  </tr>
+</table>
 
 Screenshots show the embedded web UI with example data.
 
@@ -33,7 +71,7 @@ Screenshots show the embedded web UI with example data.
 | **Magic card support** | Gen1A (0x40/0x43 backdoor), Gen2 (CUID/FUID implicit), Gen3 (APDU), Gen4 (GTU/GDM CF-command) |
 | **Key derivation** | HKDF-SHA256 with Bambu Lab salt — no hardcoded keys |
 | **Touch UI** | Full 800×480 TFT with header (logo, title, WiFi icon), subheader (contextual title), footer, and touch-friendly buttons |
-| **Web UI** | Files / Dumps / Status / WiFi / BambuMan tabs |
+| **Web UI** | Local Library / GitHub Library / BambuMan Library / System / OTA Update / Config tabs |
 | **GitHub browser** | Browse & download dump files on-device via touch |
 | **OTA updates** | Check & flash latest release from GitHub with live progress bar |
 | **BambuMan catalog** | On-device browser + web search; sync downloads full ZIP and extracts data.bin files to FAT |
@@ -44,6 +82,11 @@ Screenshots show the embedded web UI with example data.
 ---
 
 ## Hardware
+
+<p align="center">
+  <img src="Pics/BambuTagger-Touch.jpg" alt="BambuTagger-Touch device with 5-inch touch display" width="420"><br>
+  <sub>BambuTagger-Touch on the Guition JC8048W550 (800×480 touch display + RC522 reader)</sub>
+</p>
 
 ### Bill of Materials
 
@@ -113,6 +156,7 @@ Screenshots show the embedded web UI with example data.
 | Upload Speed | 921600 |
 | Monitor Speed | **115200** |
 
+> [!NOTE]
 > The sketch calls `FFat.begin(true)` — formats the FAT partition on first boot.
 
 #### Custom partition table
@@ -214,15 +258,15 @@ Checks GitHub releases for a newer firmware version and flashes it over-the-air.
 
 ## Web Interface
 
-Open a browser to the ESP32's IP (shown in the header).
+Open a browser to the ESP32's IP (shown in the header). The embedded single-page UI exposes six tabs:
 
 | Tab | Description |
 |-----|-------------|
-| **Files** | Navigate FAT directory tree, upload/delete `.bin` files, trigger tag writes |
-| **Dumps** | Browse GitHub repository, download files to FAT |
-| **BambuMan** | Sync catalog, search by material/colour, fetch & write tags |
+| **Local Library** | Navigate FAT directory tree, upload/delete `.bin` files, trigger tag writes |
+| **GitHub Library** | Browse the Bambu Lab RFID Library, download files to FAT |
+| **BambuMan Library** | Sync catalog, search by material/colour, fetch & write tags |
 | **System** | WiFi mode, IP, heap, FAT usage, tag dump count, delete all tags |
-| **OTA** | Check for and apply firmware updates |
+| **OTA Update** | Check for and apply firmware updates |
 | **Config** | WiFi scan + connect, GitHub API token management |
 
 Full REST API documentation is available in the source header.
@@ -310,12 +354,7 @@ Push a `v*` tag to trigger an automated release build (`GHActions/release.yml`).
 
 ---
 
-## License
-
-This project is provided as-is for personal and educational use.  
-Bambu Lab trademarks and spool tag data formats are the property of Bambu Lab.
-
-### Project Structure
+## Project Structure
 
 | File / Directory | Purpose |
 |------------------|---------|
@@ -325,3 +364,17 @@ Bambu Lab trademarks and spool tag data formats are the property of Bambu Lab.
 | `src/ui/`        | Screen function implementations (`screen_readtag.h`, `screen_*.h`) |
 | `partitions.csv` | Custom 16 MB partition table (two OTA slots + FAT) |
 | `.gitignore`     | Ignores `.pio/`, `build/`, IDE files |
+
+---
+
+## License & Disclaimer
+
+This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE).
+
+Independent community project — not affiliated with or endorsed by Bambu Lab. Bambu Lab trademarks and spool tag data formats are the property of their respective owners. Use at your own risk; no warranty is provided.
+
+---
+
+<p align="center">
+  <sub>Built with ♥ for the 3D-printing community · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
+</p>
