@@ -1,7 +1,7 @@
 // screen_readtag.h — extracted from main.cpp
 
 void drawTagInfo(const TagInfo* t, int) {
-  g_navTab = 0;
+  g_navTab = 1;
   lcd.fillScreen(COL_BG);
   drawStatusBar();
   const char* srcLabel;
@@ -94,6 +94,7 @@ void drawTagInfo(const TagInfo* t, int) {
 void enterReadTag() {
   DBGLN("[STATE] -> READ_TAG");
   appState = S_READ_TAG;
+  g_navTab = 1;
   showStatus("Read Tag\nPlace Tag on reader");
 }
 

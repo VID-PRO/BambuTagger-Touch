@@ -27,7 +27,7 @@ static void sysInfoRow(int x, int y, int w, const char* label, const char* value
 void enterWifiInfo() {
   DBGLN("[STATE] -> SYSTEM");
   appState = S_WIFI_INFO;
-  g_navTab = 2;
+  g_navTab = 5;
   uiSetStatus("System status", COL_ACC);
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader("System");

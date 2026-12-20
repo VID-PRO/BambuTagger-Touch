@@ -16,7 +16,7 @@ static bool pickColor(uint8_t& r, uint8_t& g, uint8_t& b) {
   const int x0 = (LCD_WIDTH - (cols * bw + (cols - 1) * gapX)) / 2;
   const int y0 = 92;
   while (true) {
-    g_navTab = 1;
+    g_navTab = 3;
     uiSetStatus("Select color", COL_ACC);
     lcd.fillScreen(COL_BG);
     drawStatusBar(); drawSubHeader("Select Color");
@@ -86,7 +86,7 @@ static bool pickTemp(uint16_t& tMin, uint16_t& tMax) {
   const int y0 = 90;
 
   while (true) {
-    g_navTab = 1;
+    g_navTab = 3;
     uiSetStatus("Select temperature", COL_ACC);
     lcd.fillScreen(COL_BG);
     drawStatusBar(); drawSubHeader("Select Temperature");
@@ -120,6 +120,7 @@ static bool pickTemp(uint16_t& tMin, uint16_t& tMax) {
 }
 void processGen4Manage() {
   DBGLN("[GEN4] processGen4Manage: waiting for card…");
+  g_navTab = 4;
   showStatus("Tag Tool\nPlace card on\nreader");
   ledSet(0, 40, 80);  // teal
 

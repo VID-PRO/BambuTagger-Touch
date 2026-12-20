@@ -271,7 +271,7 @@ enum UiButtonStyle : uint8_t {
 
 static char g_statusText[64] = "System Ready";
 static uint16_t g_statusTone = COL_ACC;
-static int8_t g_navTab = 0;  // 0 = Menu, 1 = Write, 2 = System
+static int8_t g_navTab = 0;  // 0 = Menu, 1 = Read, 2 = Clone, 3 = Write, 4 = Tool, 5 = System
 
 // Forward declarations for display helpers used before definition
 static void drawBtn(int x, int y, int w, int h, uint16_t bg, const char* label);
@@ -293,6 +293,8 @@ void drawProgressBar(int pct, const char* phase, const char* label);
 bool bmCatLoadLevel();
 void drawBmCatBrowser();
 void enterMainMenu();
+void enterReadTag();
+void enterCloneSource();
 void enterWriteTag();
 void enterWifiInfo();
 
@@ -1599,6 +1601,7 @@ static void uiActionCaption(const char* text) {
 static void drawGen4ActionMenu(int sel, const char* header, const char* info) {
   (void)sel;
   uiSetStatus("Tag Tool", COL_ACC);
+  g_navTab = 4;
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader(header);
   uiActionCaption(info);
@@ -1901,6 +1904,7 @@ static bool gen2RepairTag(const uint8_t uid[4]) {
 static void drawGen2ActionMenu(int sel, const char* header, const char* info) {
   (void)sel;
   uiSetStatus("Tag Tool", COL_ACC);
+  g_navTab = 4;
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader(header);
   uiActionCaption(info);
@@ -2489,7 +2493,9 @@ static bool sbTapScroll(int ttx, int tty, int totalRows, int& scrollPos, int sta
   return true;
 }
 
-// ── Status strip (26 px) + bottom navigation (48 px) ─────────
+// ── Status strip (26 px) + bottom navigation (48 px, 6 tabs) ──
+#define UI_NAV_TABS 6
+
 static void drawNavIcon(int idx, int cx, int cy, uint16_t color, uint16_t bg) {
   if (idx == 0) {
     // House / Menu
@@ -2497,13 +2503,37 @@ static void drawNavIcon(int idx, int cx, int cy, uint16_t color, uint16_t bg) {
     lcd.fillRect(cx - 7, cy, 14, 8, color);
     lcd.fillRect(cx - 2, cy + 3, 4, 5, bg);
   } else if (idx == 1) {
+    // Magnifier / Read
+    lcd.fillCircle(cx - 2, cy - 2, 6, color);
+    lcd.fillCircle(cx - 2, cy - 2, 4, bg);
+    lcd.drawLine(cx + 2, cy + 1, cx + 7, cy + 6, color);
+    lcd.drawLine(cx + 1, cy + 1, cx + 8, cy + 8, color);
+    lcd.drawLine(cx + 1, cy + 2, cx + 6, cy + 7, color);
+  } else if (idx == 2) {
+    // Two overlapping cards / Clone
+    lcd.fillRoundRect(cx - 10, cy - 8, 12, 12, 3, color);
+    lcd.fillRoundRect(cx - 2, cy - 4, 12, 12, 3, bg);
+    lcd.drawRoundRect(cx - 2, cy - 4, 12, 12, 3, color);
+    lcd.drawRoundRect(cx - 1, cy - 3, 10, 10, 2, color);
+  } else if (idx == 3) {
     // Tag / Write
     lcd.fillRoundRect(cx - 10, cy - 6, 20, 12, 4, color);
     lcd.fillCircle(cx - 5, cy, 2, bg);
     lcd.fillRect(cx + 1, cy - 2, 6, 2, bg);
     lcd.fillRect(cx + 1, cy + 2, 4, 2, bg);
+  } else if (idx == 4) {
+    // Sliders / Tool
+    lcd.fillRect(cx - 9, cy - 6, 18, 2, color);
+    lcd.fillRect(cx - 9, cy - 1, 18, 2, color);
+    lcd.fillRect(cx - 9, cy + 4, 18, 2, color);
+    lcd.fillCircle(cx - 4, cy - 5, 3, bg);
+    lcd.fillCircle(cx - 4, cy - 5, 2, color);
+    lcd.fillCircle(cx + 4, cy, 3, bg);
+    lcd.fillCircle(cx + 4, cy, 2, color);
+    lcd.fillCircle(cx - 2, cy + 5, 3, bg);
+    lcd.fillCircle(cx - 2, cy + 5, 2, color);
   } else {
-    // Info / System
+    // Info circle / System
     lcd.fillCircle(cx, cy, 9, color);
     lcd.setFont(&fonts::FreeSansBold9pt7b);
     lcd.setTextDatum(MC_DATUM);
@@ -2514,11 +2544,11 @@ static void drawNavIcon(int idx, int cx, int cy, uint16_t color, uint16_t bg) {
 
 static void drawBottomNav() {
   lcd.fillRect(0, UI_NAV_Y, LCD_WIDTH, UI_NAV_H, COL_BAR);
-  static const char* labels[3] = { "Menu", "Write", "System" };
-  int tabW = LCD_WIDTH / 3;
-  for (int i = 0; i < 3; i++) {
+  static const char* labels[UI_NAV_TABS] = { "Menu", "Read", "Clone", "Write", "Tool", "System" };
+  int tabW = LCD_WIDTH / UI_NAV_TABS;
+  for (int i = 0; i < UI_NAV_TABS; i++) {
     int x = i * tabW;
-    int w = (i == 2) ? (LCD_WIDTH - x) : tabW;
+    int w = (i == UI_NAV_TABS - 1) ? (LCD_WIDTH - x) : tabW;
     bool active = (g_navTab == i);
     uint16_t bg = active ? COL_BG : COL_BAR;
     if (active) lcd.fillRect(x, UI_NAV_Y, w, UI_NAV_H, COL_BG);
@@ -2545,12 +2575,17 @@ static void drawFooter() {
 
 static bool uiHandleNavTap(int tx, int ty) {
   if (ty < UI_NAV_Y) return false;
-  int tab = tx / (LCD_WIDTH / 3);
+  int tab = tx / (LCD_WIDTH / UI_NAV_TABS);
   if (tab < 0) tab = 0;
-  if (tab > 2) tab = 2;
-  if (tab == 0) enterMainMenu();
-  else if (tab == 1) enterWriteTag();
-  else enterWifiInfo();
+  if (tab > UI_NAV_TABS - 1) tab = UI_NAV_TABS - 1;
+  switch (tab) {
+    case 0: enterMainMenu(); break;
+    case 1: enterReadTag(); break;
+    case 2: enterCloneSource(); break;
+    case 3: enterWriteTag(); break;
+    case 4: g_navTab = 4; appState = S_GEN4_MANAGE; break;
+    case 5: enterWifiInfo(); break;
+  }
   return true;
 }
 

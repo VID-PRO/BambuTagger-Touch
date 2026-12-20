@@ -3,6 +3,7 @@
 void enterCloneSource() {
   DBGLN("[STATE] -> CLONE_SOURCE");
   appState = S_CLONE_SOURCE;
+  g_navTab = 2;
   showStatus("Clone Tag\nCLONE  Step 1/2\nPlace SOURCE tag\non reader");
 }
 void processCloneSource() {

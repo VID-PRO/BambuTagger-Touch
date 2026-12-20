@@ -26,7 +26,7 @@ static void processCreateOpenSpool();
 static void processCreateTigerTag();
 
 void drawFatBrowser() {
-  g_navTab = 1;
+  g_navTab = 3;
   uiSetStatus("Local FAT library", COL_ACC);
   lcd.fillScreen(COL_BG);
 
@@ -211,7 +211,7 @@ static void drawWriteMenuButtons() {
 }
 
 void enterWriteTag() {
-  g_navTab = 1;
+  g_navTab = 3;
   uiSetStatus("Write mode", COL_ACC);
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader("Write Tag");
@@ -229,10 +229,15 @@ void enterWriteTag() {
     if (touchGet(&tx, &ty)) {
       while (touchGet(&tx, &ty)) { delay(10); }
       if (ty >= UI_NAV_Y) {
-        int tab = tx / (LCD_WIDTH / 3);
+        int tab = tx / (LCD_WIDTH / UI_NAV_TABS);
+        if (tab < 0) tab = 0;
+        if (tab > UI_NAV_TABS - 1) tab = UI_NAV_TABS - 1;
         if (tab == 0) { enterMainMenu(); return; }
-        if (tab == 2) { enterWifiInfo(); return; }
-        // tab == 1: already on the Write menu
+        if (tab == 1) { enterReadTag(); return; }
+        if (tab == 2) { enterCloneSource(); return; }
+        if (tab == 4) { g_navTab = 4; appState = S_GEN4_MANAGE; return; }
+        if (tab == 5) { enterWifiInfo(); return; }
+        // tab == 3: already on the Write menu
       } else if (ty < UI_HEADER_H) {
         enterMainMenu(); return;
       } else if (tx >= WRITE_MENU_X && tx <= WRITE_MENU_X + WRITE_MENU_W) {
@@ -280,7 +285,7 @@ static void processCreateOpenSpool() {
   const int matCount = ttMaterialsCount;
   while (true) {
     lcd.fillScreen(COL_BG);
-    g_navTab = 1;
+    g_navTab = 3;
     uiSetStatus("Select material", COL_ACC);
     drawStatusBar(); drawSubHeader("Select Material");
     int total = matCount;
@@ -351,7 +356,7 @@ static void processCreateOpenTag3D() {
   const int matCount = ttMaterialsCount;
   while (true) {
     lcd.fillScreen(COL_BG);
-    g_navTab = 1;
+    g_navTab = 3;
     uiSetStatus("Select material", COL_ACC);
     drawStatusBar(); drawSubHeader("Select Material");
     int total = matCount;
@@ -420,7 +425,7 @@ static void processCreateTigerTag() {
   const int matCount = ttMaterialsCount;
   while (true) {
     lcd.fillScreen(COL_BG);
-    g_navTab = 1;
+    g_navTab = 3;
     uiSetStatus("Select material", COL_ACC);
     drawStatusBar(); drawSubHeader("Select Material");
     int total = matCount;
