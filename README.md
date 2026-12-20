@@ -80,7 +80,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **OTA updates** | Check & flash latest release from GitHub with live progress bar |
 | **BambuMan catalog** | On-device browser + web search; sync downloads full ZIP and extracts data.bin files to FAT |
 | **File management** | Upload `.bin` dumps, browse FAT directory tree, delete files or all dumps at once |
-| **WiFi** | Auto-STA on boot; AP fallback `BambuTagger-Touch` / `bambu1234`; signal-strength icon in header |
+| **WiFi** | Auto-STA on boot; AP fallback `BambuTagger-Touch` / `987654321`; signal-strength icon in header |
 | **Serial debug** | Timestamped output; disable with `#define DEBUG_SERIAL 0` |
 
 ---
@@ -323,6 +323,7 @@ The old **Local Library / GitHub Library / BambuMan Library / System / OTA Updat
 | `GET` | `/api/bm/fetch?uid=…` | Fetch `data.bin` from bambuman.ee (optional `mat`, `type`, `color`) |
 | `GET` | `/api/ota/check` | Compare running firmware to latest GitHub release |
 | `POST` | `/api/ota/update` | Download and flash latest app binary, then reboot |
+| `POST` | `/api/ota/upload` | Local firmware upload (multipart field `firmware`) with on-screen progress, then reboot |
 | `POST` | `/api/system/reboot` | Restart the device (blocked while a tag write is running) |
 
 All `/api/*` responses include CORS headers. Unknown `/api/*` paths return a JSON 404.

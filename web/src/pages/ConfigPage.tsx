@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, KeyRound, Lock, RefreshCw, Router, ShieldCheck, Trash2, Wifi, WifiOff } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { SignalBars } from '../components/SignalBars';
@@ -180,7 +180,7 @@ export function ConfigPage() {
         </div>
         {!n.staConnected && n.apActive && (
           <Callout tone="info" title="So erreichst du den Touch im Hotspot-Modus">
-            Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid || cfg.wifi.apSsid || 'BambuTagger-Touch'}</strong> (Passwort <code>bambu1234</code>) und öffne <code>http://{n.apIp || '192.168.4.1'}</code> im Browser.
+            Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid || cfg.wifi.apSsid || 'BambuTagger-Touch'}</strong> (Passwort <code>987654321</code>) und öffne <code>http://{n.apIp || '192.168.4.1'}</code> im Browser.
           </Callout>
         )}
       </Card>
@@ -331,7 +331,7 @@ export function ConfigPage() {
         >
           <div className="meta-grid">
             <MetaRow label="Hotspot-Name (SSID)" value={n.apSsid || cfg.wifi.apSsid || 'BambuTagger-Touch'} mono />
-            <MetaRow label="Verschlüsselung" value="WPA2 (Passwort bambu1234)" />
+            <MetaRow label="Verschlüsselung" value="WPA2 (Passwort 987654321)" />
             <MetaRow label="Adresse" value="http://192.168.4.1" mono />
             <MetaRow label="Hostname" value={`${hostname}.local`} mono />
             <MetaRow label="Verhalten" value="Aktiv, wenn kein WLAN konfiguriert oder beim Start nicht erreichbar ist" />
@@ -339,7 +339,7 @@ export function ConfigPage() {
           <div className="ap-preview">
             <Router size={16} />
             <span>
-              Hotspot: <strong>{n.apSsid || cfg.wifi.apSsid || 'BambuTagger-Touch'}</strong> · Passwort <code>bambu1234</code> · IP <code>192.168.4.1</code> · {n.apActive ? 'aktuell aktiv' : 'als Fallback verfügbar'}
+              Hotspot: <strong>{n.apSsid || cfg.wifi.apSsid || 'BambuTagger-Touch'}</strong> · Passwort <code>987654321</code> · IP <code>192.168.4.1</code> · {n.apActive ? 'aktuell aktiv' : 'als Fallback verfügbar'}
             </span>
           </div>
           <div className="inline-flex gap-sm muted small">

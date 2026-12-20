@@ -109,6 +109,89 @@ String otaFlash(const OtaRelease& rel, bool progressOled) {
   DBGF("[OTA]  flash OK — %d bytes written\n", written);
   return "";  // success
 }
+// ── Local firmware upload (/api/ota/upload, multipart field "firmware") ──
+static bool     otaUpActive  = false;
+static bool     otaUpOk      = false;
+static uint32_t otaUpSize    = 0;
+static int      otaUpLastPct = -1;
+static String   otaUpError;
+
+void apiOtaUploadHandler() {
+  HTTPUpload& upload = httpServer.upload();
+  if (upload.status == UPLOAD_FILE_START) {
+    otaUpOk = false; otaUpSize = 0; otaUpLastPct = -1; otaUpError = "";
+    otaUpActive = true;
+    ledSet(255, 200, 0);
+    otaDrawProgress(0, "Upload...");
+    DBGF("[OTA]  local upload start: %s\n", upload.filename.c_str());
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+      otaUpError = "begin: " + String(Update.errorString());
+      otaUpActive = false;
+      showStatus(("OTA Update\nOTA Failed!\n" + otaUpError).c_str());
+      ledFlash(255, 0, 0, 3);
+    }
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (!otaUpActive) return;
+    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+      otaUpError = "write: " + String(Update.errorString());
+      Update.abort();
+      otaUpActive = false;
+      showStatus(("OTA Update\nOTA Failed!\n" + otaUpError).c_str());
+      ledFlash(255, 0, 0, 3);
+      return;
+    }
+    otaUpSize += upload.currentSize;
+    if (upload.totalSize > 0) {
+      int pct = (int)(((uint64_t)otaUpSize * 100ULL) / upload.totalSize);
+      if (pct > 99) pct = 99;
+      if (pct >= otaUpLastPct + 5) {
+        otaUpLastPct = pct;
+        otaDrawProgress(pct, "Uploading...");
+      }
+    }
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (!otaUpActive) return;
+    if (upload.totalSize > 0) otaUpSize = upload.totalSize;
+    if (Update.end(true)) {
+      otaUpOk = true;
+      otaUpActive = false;
+      otaDrawProgress(100, "Done! Rebooting");
+      ledFlash(0, 255, 0, 3);
+      DBGF("[OTA]  local upload OK - %u bytes\n", (unsigned)otaUpSize);
+    } else {
+      otaUpError = "end: " + String(Update.errorString());
+      otaUpActive = false;
+      showStatus(("OTA Update\nOTA Failed!\n" + otaUpError).c_str());
+      ledFlash(255, 0, 0, 3);
+    }
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    if (otaUpActive) { Update.abort(); otaUpActive = false; }
+    otaUpError = "Upload abgebrochen";
+    showStatus("OTA Update\nUpload aborted");
+    ledFlash(255, 0, 0, 2);
+  }
+  delay(1);
+}
+
+void apiOtaUploadDone() {
+  DBGLN("[HTTP]  POST /api/ota/upload");
+  DynamicJsonDocument doc(256);
+  if (otaUpOk) {
+    doc["ok"] = true;
+    doc["reboot"] = true;
+    doc["size"] = otaUpSize;
+    String out; serializeJson(doc, out);
+    httpServer.send(200, "application/json", out);
+    delay(1500);
+    ESP.restart();
+  } else {
+    doc["ok"] = false;
+    doc["error"] = otaUpError.length() ? otaUpError : String("Keine Firmware-Datei empfangen");
+    String out; serializeJson(doc, out);
+    httpServer.send(400, "application/json", out);
+  }
+}
+
 void processOtaUpdate() {
   if (WiFi.status() != WL_CONNECTED) {
     showStatus("OTA Update\nNo WiFi!");

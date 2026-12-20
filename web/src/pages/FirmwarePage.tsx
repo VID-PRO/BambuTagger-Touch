@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CloudDownload, Cpu, Monitor, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { CloudDownload, Cpu, FileUp, Monitor, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, MetaRow, ProgressBar } from '../components/ui';
 import { formatUptime } from '../lib/format';
@@ -9,6 +9,7 @@ import type { ReleaseInfo } from '../lib/types';
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
 type GhPhase = 'idle' | 'checking' | 'starting' | 'installing' | 'done' | 'error';
+type UpPhase = 'idle' | 'uploading' | 'installing' | 'done' | 'error';
 
 export function FirmwarePage() {
   const k = useTouch();
@@ -17,6 +18,11 @@ export function FirmwarePage() {
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
   const [phase, setPhase] = useState<GhPhase>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [upFile, setUpFile] = useState<File | null>(null);
+  const [upPhase, setUpPhase] = useState<UpPhase>('idle');
+  const [upPct, setUpPct] = useState(0);
+  const [upError, setUpError] = useState<string | null>(null);
+  const [upDoneSize, setUpDoneSize] = useState<number | null>(null);
 
   const checkRelease = useCallback(
     async (silent = false) => {
@@ -45,7 +51,9 @@ export function FirmwarePage() {
 
   const m = s.meta;
   const n = s.network;
-  const busy = phase === 'starting' || phase === 'installing';
+  const busyGh = phase === 'starting' || phase === 'installing';
+  const busyUp = upPhase === 'uploading' || upPhase === 'installing';
+  const busy = busyGh || busyUp;
 
   const waitForDevice = async (minWaitMs: number): Promise<void> => {
     const backend = k.backend;
@@ -83,6 +91,32 @@ export function FirmwarePage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setPhase('error');
+      void k.refresh();
+    }
+  };
+
+  const installFromFile = async () => {
+    if (!k.backend || !upFile || busyUp) return;
+    if (!/\.bin$/i.test(upFile.name)) {
+      setUpError('Bitte eine Firmware-Datei mit der Endung .bin auswählen.');
+      setUpPhase('error');
+      return;
+    }
+    setUpError(null);
+    setUpDoneSize(null);
+    setUpPct(0);
+    setUpPhase('uploading');
+    try {
+      const res = await k.backend.uploadFirmware(upFile, (p) => setUpPct(p));
+      setUpPct(100);
+      setUpPhase('installing');
+      await waitForDevice(k.mode === 'demo' ? 1600 : 6500);
+      setUpDoneSize(res.size ?? upFile.size);
+      setUpPhase('done');
+      k.toast('Firmware-Update per Upload erfolgreich abgeschlossen', 'ok');
+    } catch (e) {
+      setUpError(e instanceof Error ? e.message : String(e));
+      setUpPhase('error');
       void k.refresh();
     }
   };
@@ -221,6 +255,68 @@ export function FirmwarePage() {
           <div className="callout-body">
             <div className="callout-text">
               Das Update wird von GitHub (<code>VID-PRO/BambuTagger-Touch</code>) geladen, geprüft und in die freie OTA-Partition geschrieben. Das Touch startet danach automatisch neu.
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      <Card
+        eyebrow="LOKALE FIRMWARE"
+        title="Firmware-Datei hochladen"
+        subtitle="Spielt eine gebaute firmware.bin direkt über WLAN ein – ohne GitHub und ohne USB-Kabel."
+        action={upPhase === 'done' ? <Badge tone="accent" dot>Aktualisiert</Badge> : undefined}
+      >
+        <div className="ota-file-row">
+          <input
+            className="ota-file-input"
+            type="file"
+            accept=".bin,application/octet-stream"
+            disabled={busy}
+            onChange={(e) => {
+              setUpFile(e.target.files?.[0] ?? null);
+              setUpError(null);
+              setUpDoneSize(null);
+              if (upPhase === 'done' || upPhase === 'error') {
+                setUpPhase('idle');
+                setUpPct(0);
+              }
+            }}
+          />
+          <Button
+            icon={<FileUp size={16} />}
+            onClick={() => void installFromFile()}
+            loading={busyUp}
+            disabled={busy || !upFile}
+          >
+            {busyUp ? (upPhase === 'uploading' ? `Upload läuft … ${upPct}%` : 'Update läuft …') : 'Firmware hochladen'}
+          </Button>
+        </div>
+        {(upPhase === 'uploading' || upPhase === 'installing') && (
+          <div className="ota-progress">
+            <div className="slider-head">
+              <span className="field-label">
+                {upPhase === 'uploading'
+                  ? `Firmware wird übertragen … ${upPct}%`
+                  : 'Firmware wird geschrieben, Touch startet neu …'}
+              </span>
+              <span className="slider-value">{upPct}%</span>
+            </div>
+            <ProgressBar value={upPct} tone="accent" />
+          </div>
+        )}
+        {upError && (
+          <Callout tone="danger" title="Update fehlgeschlagen">{upError}</Callout>
+        )}
+        {upPhase === 'done' && (
+          <Callout tone="success" title="Update abgeschlossen">
+            Die Firmware{upDoneSize ? ` (${Math.max(1, Math.round(upDoneSize / 1024))} KB)` : ''} wurde geschrieben und das Touch ist neu gestartet. WLAN, Token und Tag-Dumps bleiben erhalten.
+          </Callout>
+        )}
+        <div className="callout callout-info" style={{ marginBottom: 0 }}>
+          <span className="callout-icon"><ShieldCheck size={16} /></span>
+          <div className="callout-body">
+            <div className="callout-text">
+              Die Datei wird per <code>POST /api/ota/upload</code> an das Touch übertragen und in die freie OTA-Partition geschrieben. Der Fortschritt erscheint auch auf dem Touchdisplay.
             </div>
           </div>
         </div>

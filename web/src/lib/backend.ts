@@ -35,6 +35,7 @@ export interface Backend {
   ): Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
   checkRelease(): Promise<ReleaseInfo>;
   updateFromGithub(): Promise<{ ok: boolean; latest?: string }>;
+  uploadFirmware(file: File, onProgress?: (pct: number) => void): Promise<{ size?: number }>;
   reboot(): Promise<void>;
 }
 
@@ -271,6 +272,34 @@ export class HttpBackend implements Backend {
     const raw = await httpJson<{ ok: boolean; error?: string }>(this.baseUrl, '/api/ota/update', { method: 'POST' }, 180000);
     if (raw.ok === false) throw new ApiError(friendly(raw.error || 'Update fehlgeschlagen.'));
     return { ok: true };
+  }
+  uploadFirmware(file: File, onProgress?: (pct: number) => void): Promise<{ size?: number }> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${this.baseUrl}/api/ota/upload`);
+      xhr.timeout = 180000;
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+      };
+      xhr.onload = () => {
+        let data: { ok?: boolean; size?: number; error?: string } | null = null;
+        try {
+          data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+        } catch {
+          /* not json */
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && data && data.ok !== false) {
+          resolve({ size: data.size });
+        } else {
+          reject(new ApiError(friendly(data?.error || `${xhr.status} ${xhr.statusText}`), xhr.status));
+        }
+      };
+      xhr.onerror = () => reject(new ApiError('Netzwerkfehler beim Firmware-Upload.'));
+      xhr.ontimeout = () => reject(new ApiError('Zeitüberschreitung beim Firmware-Upload.'));
+      const fd = new FormData();
+      fd.append('firmware', file, file.name);
+      xhr.send(fd);
+    });
   }
   async reboot() {
     await httpJson(this.baseUrl, '/api/system/reboot', { method: 'POST' }, 4000);

@@ -3540,6 +3540,7 @@ void setupHTTPServer() {
   httpServer.on("/api/bm/catalog", HTTP_GET,  apiBmCatalog);
   httpServer.on("/api/ota/check",  HTTP_GET,  apiOtaCheck);
   httpServer.on("/api/ota/update", HTTP_POST, apiOtaUpdate);
+  httpServer.on("/api/ota/upload", HTTP_POST, apiOtaUploadDone, apiOtaUploadHandler);
   httpServer.on("/api/system/reboot", HTTP_POST, apiSystemReboot);
   httpServer.onNotFound(handleWebNotFound);
   httpServer.enableCORS(true);

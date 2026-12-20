@@ -2255,6 +2255,42 @@ select.input {
   flex-direction: column;
   gap: 8px;
 }
+
+.ota-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ota-file-input {
+  flex: 1;
+  min-width: 220px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.ota-file-input::file-selector-button {
+  margin-right: 12px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-3);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.ota-file-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .ota-notes {
   margin: 2px 0 4px;
   padding-left: 18px;

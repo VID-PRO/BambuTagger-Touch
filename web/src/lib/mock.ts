@@ -393,6 +393,15 @@ export class MockBackend implements Backend {
     return { ok: true, latest: `v${this.version}` };
   }
 
+  async uploadFirmware(file: File, onProgress?: (pct: number) => void): Promise<{ size?: number }> {
+    const steps = 10;
+    for (let i = 1; i <= steps; i++) {
+      await sleep(90);
+      onProgress?.(Math.round((i / steps) * 100));
+    }
+    return { size: file.size };
+  }
+
   async reboot() {
     await sleep(300);
     this.startedAt = Date.now();
