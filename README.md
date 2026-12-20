@@ -74,7 +74,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **RFID** | Read, clone, and write Bambu Lab MIFARE Classic 1K spool tags; read TigerTag, OpenSpool, OpenTag3D, SpoolEase NTAG formats; **create** TigerTag, OpenSpool, and OpenTag3D tags with interactive material/colour/temperature picker |
 | **Magic card support** | Gen1A (0x40/0x43 backdoor), Gen2 (CUID/FUID implicit), Gen3 (APDU), Gen4 (GTU/GDM CF-command) |
 | **Key derivation** | HKDF-SHA256 with Bambu Lab salt — no hardcoded keys |
-| **Touch UI** | Full 800×480 TFT with header (logo, title, WiFi icon), subheader (contextual title), footer, and touch-friendly buttons |
+| **Touch UI** | SpoolBuddy-style dark 800×480 interface: 40 px header with wordmark, 28 px title bar, live status strip, 48 px bottom navigation (Menu / Write / System), dark cards, green accents and FreeSans fonts |
 | **Web UI** | Modern German React/Vite UI (Übersicht, Lokale Bibliothek, GitHub-Bibliothek, BambuMan, System, Firmware, Konfiguration) embedded as gzip assets; live status rail, demo mode (`?demo=1`), responsive |
 | **GitHub browser** | Browse & download dump files on-device via touch |
 | **OTA updates** | Check & flash latest release from GitHub with live progress bar |
@@ -177,56 +177,30 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 
 ## Touch UI
 
+The 800×480 touchscreen uses the same dark SpoolBuddy-style layout as BambuTagger-Console: a 40 px header with the BambuTagger wordmark, centered "BambuTagger Touch" title and WiFi status icon; a 28 px title bar with the green screen title; a live status strip; and a 48 px bottom navigation for **Menu**, **Write** and **System**. Content is drawn on `#1A1A1A` with `#2D2D2D` cards, `#3D3D3D` borders, `#00C64D` green accents and FreeSans fonts.
+
 ### Navigation
 
 All interaction is via tap:
 
-- **Tap a button** to select an action
-- **Tap a list entry** in any browser (GitHub, BambuMan, FAT) to navigate into a folder or select a file
-- **Tap the header** (top 64 px, navy bar) on any screen to return instantly to the main menu
-- **Tap `< BACK`** (list row) in GitHub, BambuMan, or Write Dump sub-directories to go up one level
+- **Tap a card or button** to select an action
+- **Tap a list row** in any browser (GitHub, BambuMan, FAT) to navigate into a folder or select a file
+- **Tap the header** (top 40 px) on any screen to return instantly to the main menu
+- **Tap the bottom navigation** to switch between **Menu**, **Write** (Write Tag menu) and **System** at any time
+- **Tap `< BACK`** in GitHub, BambuMan, or FAT sub-directories to go up one level
 - **Swipe vertically** or **tap the scrollbar** to scroll lists; tap above/below the thumb to jump
 
 ### Main Menu
 
-```
-┌──────────────────────────────────────────────┐
-│  Logo    BambuTagger-Touch           Wi-Fi   │  ← header (64 px)
-│          Menu                                │  ← subheader (44 px)
-├──────────────────────────────────────────────┤
-│                                              │
-│                Read Tag                      │
-│                                              │
-│               Clone Tag                      │
-│                                              │
-│              Write Tag                      │
-│                                              │
-│              GitHub Lib                      │
-│                                              │
-│              BambuMan                        │
-│                                              │
-│              Tag Tool                        │
-│                                              │
-│              System                          │
-│                                              │
-│              OTA Update                      │
-│                                              │
-├──────────────────────────────────────────────┤
-│     (c) 2026 by VID-PRO    v2.0.0            │  ← footer (24 px)
-└──────────────────────────────────────────────┘
-```
+2×4 grid of dark cards with captions: **Read Tag**, **Clone Tag**, **Write Tag** (highlighted as primary action), **GitHub Lib**, **BambuMan Lib**, **Tag Tool**, **System** and **OTA Update**.
 
-### Screen Layout
+### Shared screens
 
-Every screen has:
-- **Header** – 64 px navy bar with 65×64 logo, centred "BambuTagger-Touch" title, and WiFi signal-strength icon (green arcs) or "AP" text
-- **Subheader** – 44 px dark-grey bar with contextual title (e.g. "Tag Info", "Write Tag", "BambuMan Library")
-- **Breadcrumb** – Light-grey path text below the subheader in browser screens when navigating subdirectories
-- **Footer** – 24 px navy bar with "(c) 2026 by VID-PRO" centred and version number at the right edge
-
-All buttons use centred text (`MC_DATUM`), and inactive list entries are `TFT_DARKGREY`. Scrollbars (30 px wide, proportional white thumb) appear in browsers when content overflows. Tap or swipe the scrollbar to navigate long lists.
-
-The BambuMan Library shows two side-by-side buttons at the top level: **Sync Catalog** (quick, central-directory only) and **Full Download** (extracts all data.bin files to FAT).
+- Tag details use an info card (type, sub type, variant/brand, material ID, UID, diameter, weight, length, nozzle/bed/dry temperatures, dry time) plus a colour card with swatch and hex code
+- System shows separate Network and Device cards (WiFi status, SSID, IP, mode, free heap, FAT usage, tag dump count, firmware version), a Delete All Tags button and a confirmation dialog
+- The BambuMan Library shows two side-by-side buttons at the top level: **Sync Catalog** (quick, central-directory only) and **Full Download** (extracts all data.bin files to FAT)
+- Long operations (OTA, downloads, BambuMan sync, writes, deletes) use card-based progress screens with green progress bars
+- List scrollbars are compact 10 px tracks with green thumbs; swipe or tap the scrollbar to navigate long lists
 
 ### Menu sections
 
@@ -244,13 +218,13 @@ Shows a selection menu with four options:
 - **Create OpenTag3D** – same interactive picker, writes the [OpenTag3D](https://opentag3d.info) NDEF memory-map format to an NTAG card
 
 #### GitHub Lib
-Browse the [Bambu Lab RFID Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) directly on-device. Requires WiFi. Navigate with `< BACK` row; a breadcrumb path is shown below the subheader. Files are saved to FAT mirroring the repository structure.
+Browse the [Bambu Lab RFID Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) directly on-device. Requires WiFi. Navigate with `< BACK` row; a breadcrumb path is shown below the title bar. Files are saved to FAT mirroring the repository structure.
 
 #### BambuMan Lib
-Browse the [bambuman.ee](https://bambuman.ee/tags) community tag database in a 4-level hierarchy (Material → Type → Color → UID). A breadcrumb (e.g. `PLA > PLA Basic > Black`) is shown below the subheader. Two sync options: **Sync Catalog** (quick, catalog only via Range request) or **Full Download** (extracts all `data.bin` files to FAT).
+Browse the [bambuman.ee](https://bambuman.ee/tags) community tag database in a 4-level hierarchy (Material → Type → Color → UID). A breadcrumb (e.g. `PLA > PLA Basic > Black`) is shown below the title bar. Two sync options: **Sync Catalog** (quick, catalog only via Range request) or **Full Download** (extracts all `data.bin` files to FAT).
 
 #### Tag Tool
-Manage Gen4 (GTU/GDM) and Gen2 (CUID/FUID) magic card backdoors — seal, unlock, repair, or lock block 0. Displays current card mode details below the subheader.
+Manage Gen4 (GTU/GDM) and Gen2 (CUID/FUID) magic card backdoors — seal, unlock, repair, or lock block 0. Displays current card mode details below the title bar.
 
 #### System
 Shows system status: WiFi mode, SSID, IP, free heap, FAT usage, and tag dump count. Includes a **Delete All Tags** button to remove all dumps and empty directories.
