@@ -26,17 +26,22 @@ static void processCreateOpenSpool();
 static void processCreateTigerTag();
 
 void drawFatBrowser() {
+  g_navTab = 1;
+  uiSetStatus("Local FAT library", COL_ACC);
   lcd.fillScreen(COL_BG);
 
   drawStatusBar(); drawSubHeader("Write Tag");
 
-  // Breadcrumb
+  // Breadcrumb / caption line
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(ML_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BG);
   if (fatDepth > 0) {
-    lcd.setTextColor(COL_SUBTEXT, COL_BG); lcd.setTextSize(2);
-    lcd.setCursor(12, 120);
     String crumb = fatCurPath;
-    if (crumb.length() > 40) crumb = "..." + crumb.substring(crumb.length() - 37);
-    lcd.print(crumb);
+    if (crumb.length() > 44) crumb = "..." + crumb.substring(crumb.length() - 41);
+    lcd.drawString(crumb.c_str(), LIST_X, 88);
+  } else {
+    lcd.drawString("Local FAT storage", LIST_X, 88);
   }
 
   int total = fatTotalRows();
@@ -47,27 +52,26 @@ void drawFatBrowser() {
     bool sel = (rowIdx == fatSel);
 
     String label;
+    bool mutedRow = false;
     if (rowIdx == 0 && fatDepth > 0) {
-      lcd.setTextSize(2);
       label = "< BACK";
+      mutedRow = true;
     } else {
-      lcd.setTextSize(3);
       int ei = (fatDepth > 0) ? rowIdx - 1 : rowIdx;
-      if (fatEntries[ei].isDir) label = String(fatEntries[ei].name);
-      else {
-        label = String(fatEntries[ei].name);
-        if (label.endsWith(".bin")) label = label.substring(0, label.length() - 4);
+      label = String(fatEntries[ei].name);
+      if (fatEntries[ei].isDir) {
+        label += "/";
+      } else if (label.endsWith(".bin")) {
+        label = label.substring(0, label.length() - 4);
       }
-      if (label.length() > 22) label = label.substring(0, 21) + "~";
+      if (label.length() > 30) label = label.substring(0, 29) + "~";
     }
 
-    int bw = LIST_BTN_W, bh = LIST_BTN_H;
-    int bx = 8;
-    drawBtn(bx, y, bw, bh, COL_CARD, label.c_str());
+    uiRow(LIST_X, y, LIST_BTN_W, LIST_BTN_H, label.c_str(), sel, mutedRow, false);
   }
   if (fatCount == 0 && fatDepth > 0) {
-            int delY = LIST_ROW_Y0 + LIST_ROW_H;
-    drawBtn(8, delY, LIST_BTN_W, LIST_BTN_H, COL_RED, "DELETE EMPTY FOLDER");
+    int delY = LIST_ROW_Y0 + LIST_ROW_H;
+    uiRow(LIST_X, delY, LIST_BTN_W, LIST_BTN_H, "DELETE EMPTY FOLDER", false, false, true);
   }
   if (total > 0) drawScrollbar(scroll, total, LIST_ROW_Y0, LIST_MAX_VIS * LIST_ROW_H);
   drawFooter(); lcd.display();
@@ -191,13 +195,31 @@ void fatNavigateTo(const String& filePath) {
     }
   }
 }
+#define WRITE_MENU_X   140
+#define WRITE_MENU_Y   92
+#define WRITE_MENU_W   520
+#define WRITE_MENU_H   54
+#define WRITE_MENU_GAP 10
+
+static void drawWriteMenuButtons() {
+  static const char* labels[4] = { "Write Bambu Tag", "Create TigerTag", "Create OpenSpool", "Create OpenTag3D" };
+  static const uint8_t styles[4] = { UI_BTN_PRIMARY, UI_BTN_CARD, UI_BTN_CARD, UI_BTN_CARD };
+  for (int i = 0; i < 4; i++) {
+    int y = WRITE_MENU_Y + i * (WRITE_MENU_H + WRITE_MENU_GAP);
+    uiButton(WRITE_MENU_X, y, WRITE_MENU_W, WRITE_MENU_H, labels[i], styles[i]);
+  }
+}
+
 void enterWriteTag() {
+  g_navTab = 1;
+  uiSetStatus("Write mode", COL_ACC);
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader("Write Tag");
-  drawBtn(200, 125, 400, 62, COL_CARD, "Write Bambu Tag");
-  drawBtn(200, 195, 400, 62, COL_CARD, "Create TigerTag");
-  drawBtn(200, 265, 400, 62, COL_CARD, "Create OpenSpool");
-  drawBtn(200, 335, 400, 62, COL_CARD, "Create OpenTag3D");
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BG);
+  lcd.drawString("Write a dump to MIFARE or create an NTAG tag", LCD_WIDTH / 2, 84);
+  drawWriteMenuButtons();
   drawFooter(); lcd.display();
 
   unsigned long t0 = millis();
@@ -206,12 +228,24 @@ void enterWriteTag() {
     int tx, ty;
     if (touchGet(&tx, &ty)) {
       while (touchGet(&tx, &ty)) { delay(10); }
-      if (ty < 64) { enterMainMenu(); return; }
-      if (tx >= 200 && tx <= 600) {
-        if (ty >= 125 && ty <= 187) { enterFatBrowser(); return; }
-        if (ty >= 195 && ty <= 257) { processCreateTigerTag(); return; }
-        if (ty >= 265 && ty <= 327) { processCreateOpenSpool(); return; }
-        if (ty >= 335 && ty <= 397) { processCreateOpenTag3D(); return; }
+      if (ty >= UI_NAV_Y) {
+        int tab = tx / (LCD_WIDTH / 3);
+        if (tab == 0) { enterMainMenu(); return; }
+        if (tab == 2) { enterWifiInfo(); return; }
+        // tab == 1: already on the Write menu
+      } else if (ty < UI_HEADER_H) {
+        enterMainMenu(); return;
+      } else if (tx >= WRITE_MENU_X && tx <= WRITE_MENU_X + WRITE_MENU_W) {
+        for (int i = 0; i < 4; i++) {
+          int y = WRITE_MENU_Y + i * (WRITE_MENU_H + WRITE_MENU_GAP);
+          if (ty >= y && ty <= y + WRITE_MENU_H) {
+            if (i == 0) enterFatBrowser();
+            else if (i == 1) processCreateTigerTag();
+            else if (i == 2) processCreateOpenSpool();
+            else processCreateOpenTag3D();
+            return;
+          }
+        }
       }
     }
     delay(10);
@@ -246,13 +280,14 @@ static void processCreateOpenSpool() {
   const int matCount = ttMaterialsCount;
   while (true) {
     lcd.fillScreen(COL_BG);
+    g_navTab = 1;
+    uiSetStatus("Select material", COL_ACC);
     drawStatusBar(); drawSubHeader("Select Material");
     int total = matCount;
     for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
       int idx = matScroll + i;
       int y = LIST_ROW_Y0 + i * LIST_ROW_H;
-      uint16_t bg = (idx == matSel) ? COL_BLUE : COL_CARD;
-      drawBtn(8, y, LIST_BTN_W, LIST_BTN_H, bg, ttMaterials[idx].label);
+      uiRow(LIST_X, y, LIST_BTN_W, LIST_BTN_H, ttMaterials[idx].label, idx == matSel);
     }
     if (total > LIST_MAX_VIS) drawScrollbar(matScroll, total);
     drawFooter(); lcd.display();
@@ -268,12 +303,13 @@ static void processCreateOpenSpool() {
       delay(10);
     }
     if (tx < 0) { enterMainMenu(); return; }
-    if (ty < 64) { enterMainMenu(); return; }
+    if (uiHandleNavTap(tx, ty)) return;
+    if (ty < UI_HEADER_H) { enterMainMenu(); return; }
     if (sbTapScroll(tx, ty, total, matScroll, SB_Y, SB_H)) continue;
 
     for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
       int by = LIST_ROW_Y0 + i * LIST_ROW_H;
-      if (tx >= 8 && tx <= 8 + LIST_BTN_W && ty >= by && ty <= by + LIST_BTN_H) {
+      if (tx >= LIST_X && tx <= LIST_X + LIST_BTN_W && ty >= by && ty <= by + LIST_BTN_H) {
         matSel = matScroll + i;
         const char* matLabel = ttMaterials[matSel].label;
         uint8_t r = 128, g = 128, b = 128;
@@ -315,13 +351,14 @@ static void processCreateOpenTag3D() {
   const int matCount = ttMaterialsCount;
   while (true) {
     lcd.fillScreen(COL_BG);
+    g_navTab = 1;
+    uiSetStatus("Select material", COL_ACC);
     drawStatusBar(); drawSubHeader("Select Material");
     int total = matCount;
     for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
       int idx = matScroll + i;
       int y = LIST_ROW_Y0 + i * LIST_ROW_H;
-      uint16_t bg = (idx == matSel) ? COL_BLUE : COL_CARD;
-      drawBtn(8, y, LIST_BTN_W, LIST_BTN_H, bg, ttMaterials[idx].label);
+      uiRow(LIST_X, y, LIST_BTN_W, LIST_BTN_H, ttMaterials[idx].label, idx == matSel);
     }
     if (total > LIST_MAX_VIS) drawScrollbar(matScroll, total);
     drawFooter(); lcd.display();
@@ -334,12 +371,13 @@ static void processCreateOpenTag3D() {
       delay(10);
     }
     if (tx < 0) { enterMainMenu(); return; }
-    if (ty < 64) { enterMainMenu(); return; }
+    if (uiHandleNavTap(tx, ty)) return;
+    if (ty < UI_HEADER_H) { enterMainMenu(); return; }
     if (sbTapScroll(tx, ty, total, matScroll, SB_Y, SB_H)) continue;
 
     for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
       int by = LIST_ROW_Y0 + i * LIST_ROW_H;
-      if (tx >= 8 && tx <= 8 + LIST_BTN_W && ty >= by && ty <= by + LIST_BTN_H) {
+      if (tx >= LIST_X && tx <= LIST_X + LIST_BTN_W && ty >= by && ty <= by + LIST_BTN_H) {
         matSel = matScroll + i;
         const char* matLabel = ttMaterials[matSel].label;
         uint8_t r = 128, g = 128, b = 128;
@@ -382,13 +420,14 @@ static void processCreateTigerTag() {
   const int matCount = ttMaterialsCount;
   while (true) {
     lcd.fillScreen(COL_BG);
+    g_navTab = 1;
+    uiSetStatus("Select material", COL_ACC);
     drawStatusBar(); drawSubHeader("Select Material");
     int total = matCount;
     for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
       int idx = matScroll + i;
       int y = LIST_ROW_Y0 + i * LIST_ROW_H;
-      uint16_t bg = (idx == matSel) ? COL_BLUE : COL_CARD;
-      drawBtn(8, y, LIST_BTN_W, LIST_BTN_H, bg, ttMaterials[idx].label);
+      uiRow(LIST_X, y, LIST_BTN_W, LIST_BTN_H, ttMaterials[idx].label, idx == matSel);
     }
     if (total > LIST_MAX_VIS) drawScrollbar(matScroll, total);
     drawFooter(); lcd.display();
@@ -405,7 +444,8 @@ static void processCreateTigerTag() {
       delay(10);
     }
     if (tx < 0) { enterMainMenu(); return; }
-    if (ty < 64) { enterMainMenu(); return; }
+    if (uiHandleNavTap(tx, ty)) return;
+    if (ty < UI_HEADER_H) { enterMainMenu(); return; }
 
     // Check scrollbar tap
     if (sbTapScroll(tx, ty, total, matScroll, SB_Y, SB_H)) continue;
@@ -413,7 +453,7 @@ static void processCreateTigerTag() {
     // Check list rows
     for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
       int by = LIST_ROW_Y0 + i * LIST_ROW_H;
-      if (tx >= 8 && tx <= 8 + LIST_BTN_W && ty >= by && ty <= by + LIST_BTN_H) {
+      if (tx >= LIST_X && tx <= LIST_X + LIST_BTN_W && ty >= by && ty <= by + LIST_BTN_H) {
         matSel = matScroll + i;
         // Selected material – build and write
         uint16_t matId = (uint16_t)ttMaterials[matSel].id;

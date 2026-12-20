@@ -11,6 +11,62 @@ static int bmCatLevel = 0;  // 0=material, 1=type, 2=color, 3=uid
 static char bmCatMat[32] = "";
 static char bmCatType[32] = "";
 static char bmCatColor[32] = "";
+
+// BambuMan catalog browser layout (shared with handleTouch() in main.cpp)
+#define BM0_SYNC_XL 14
+#define BM0_SYNC_XR 414
+#define BM0_SYNC_W  372
+#define BM0_SYNC_Y  104
+#define BM0_SYNC_H  42
+#define BM0_LIST_Y0 156
+static inline int bmCatListY0(int level) { return (level == 0) ? BM0_LIST_Y0 : LIST_ROW_Y0; }
+static inline int bmCatVisRows(int level) {
+  if (level != 0) return LIST_MAX_VIS;
+  int n = (UI_CONTENT_BOTTOM - BM0_LIST_Y0 - LIST_BTN_H) / LIST_ROW_H + 1;
+  if (n > LIST_MAX_VIS) n = LIST_MAX_VIS;
+  if (n < 1) n = 1;
+  return n;
+}
+
+static void bmProgressScreen(const char* line1, const char* line2 = nullptr, int pct = -1) {
+  g_navTab = 0;
+  uiSetStatus(pct >= 0 ? "BambuMan sync" : "BambuMan library", COL_ACC);
+  lcd.fillScreen(COL_BG);
+  drawStatusBar(); drawSubHeader("BambuMan Sync");
+  uiDrawCard(80, 104, 640, 216, 12);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_TEXT, COL_BAR);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  if (pct >= 0) {
+    lcd.drawString(line1 ? line1 : "", LCD_WIDTH / 2, 142);
+    if (line2 && line2[0]) {
+      lcd.setFont(&fonts::FreeSans9pt7b);
+      lcd.setTextColor(COL_MUTED, COL_BAR);
+      lcd.drawString(line2, LCD_WIDTH / 2, 176);
+    }
+    int barX = 110, barY = 204, barW = 580, barH = 16;
+    lcd.fillRoundRect(barX, barY, barW, barH, 8, COL_BORDER);
+    int v = constrain(pct, 0, 100);
+    int fill = (int)((long)v * barW / 100);
+    if (fill > 0) {
+      if (fill < barH) fill = barH;
+      lcd.fillRoundRect(barX, barY, fill, barH, 8, COL_ACC);
+    }
+    char ps[16];
+    snprintf(ps, sizeof(ps), "%d%%", v);
+    lcd.setFont(&fonts::FreeSansBold18pt7b);
+    lcd.setTextColor(COL_ACC, COL_BAR);
+    lcd.drawString(ps, LCD_WIDTH / 2, 262);
+  } else if (line2 && line2[0]) {
+    lcd.drawString(line1 ? line1 : "", LCD_WIDTH / 2, 184);
+    lcd.setFont(&fonts::FreeSans9pt7b);
+    lcd.setTextColor(COL_MUTED, COL_BAR);
+    lcd.drawString(line2, LCD_WIDTH / 2, 220);
+  } else {
+    lcd.drawString(line1 ? line1 : "", LCD_WIDTH / 2, 206);
+  }
+  drawFooter(); lcd.display();
+}
 struct BmCacheL0E { char mat[32]; };
 struct BmCacheL1E { char mat[32]; char type[32]; };
 struct BmCacheL2E { char mat[32]; char type[32]; char color[32]; };
@@ -205,16 +261,12 @@ void apiBmSync() {
   }
 
   // Show status on display
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("BambuMan Sync");
-  lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(3);
-  lcd.setCursor(10, 138); lcd.print("Syncing...");
-  drawFooter(); lcd.display();
+  bmProgressScreen("Syncing...");
   ledSet(0, 0, 80);
 
   String zipUrl = bmFindZipUrl();
   if (zipUrl.isEmpty()) {
-    lcd.setCursor(10, 166); lcd.print("ZIP not found");
+    bmProgressScreen("Syncing...", "ZIP not found");
     httpServer.send(503, "application/json", "{\"error\":\"ZIP URL not found\"}");
     delay(3000);
     return;
@@ -243,7 +295,7 @@ void apiBmSync() {
   int code = hc.GET();
   if (code != 200) {
     catF.print("]"); catF.close(); hc.end();
-    lcd.setCursor(10, 166); lcd.print("HTTP " + String(code));
+    bmProgressScreen("Syncing...", ("HTTP " + String(code)).c_str());
     httpServer.send(503, "application/json", "{\"error\":\"HTTP " + String(code) + "\"}");
     delay(3000);
     return;
@@ -279,14 +331,7 @@ void apiBmSync() {
     // Update display periodically
     if (millis() - lastDraw > 500) {
       lastDraw = millis();
-      lcd.fillScreen(COL_BG);
-      drawStatusBar(); drawSubHeader("BambuMan Sync");
-      lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(3);
-      lcd.setCursor(10, 138);
-      lcd.print("Extracting...");
-      lcd.setCursor(10, 166);
-      lcd.print(String(count) + " files");
-      drawFooter(); lcd.display();
+      bmProgressScreen("Extracting...", (String(count) + " files").c_str());
       yield();
     }
 
@@ -363,12 +408,7 @@ void apiBmSync() {
   bmCacheInvalidate();
 
   // Done screen on display
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("BambuMan Sync");
-  lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(3);
-  lcd.setCursor(10, 138); lcd.print("Done!");
-  lcd.setCursor(10, 166); lcd.print(String(count) + " files");
-  drawFooter(); lcd.display();
+  bmProgressScreen("Done!", (String(count) + " files").c_str());
   ledSet(0, 0, 40);
 
   String resp = "{\"ok\":true,\"count\":" + String(count) + "}";
@@ -675,41 +715,44 @@ bmLoadDone:
   return true;
 }
 void drawBmCatBrowser() {
+  g_navTab = 0;
+  uiSetStatus("BambuMan catalog", COL_ACC);
   lcd.fillScreen(COL_BG);
 
   drawStatusBar(); drawSubHeader("BambuMan Library");
 
-  // Breadcrumb
+  // Breadcrumb / caption line
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(ML_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BG);
   if (bmCatLevel > 0) {
-    lcd.setTextColor(COL_SUBTEXT, COL_BG); lcd.setTextSize(2);
-    lcd.setCursor(12, 120);
     String crumb = bmCatMat;
     if (bmCatLevel >= 2) { crumb += " > "; crumb += bmCatType; }
     if (bmCatLevel >= 3) { crumb += " > "; crumb += bmCatColor; }
-    if (crumb.length() > 42) crumb = "..." + crumb.substring(crumb.length() - 39);
-    lcd.print(crumb);
+    if (crumb.length() > 54) crumb = "..." + crumb.substring(crumb.length() - 51);
+    lcd.drawString(crumb.c_str(), LIST_X, 88);
+  } else {
+    lcd.drawString("bambuman.ee community catalog", LIST_X, 88);
   }
 
   // Side-by-side sync buttons at level 0
-  int listY0 = LIST_ROW_Y0;
   if (bmCatLevel == 0) {
-    int btnY = 140;
-    drawBtn(8,  btnY, 384, 46, COL_CARD, "Sync Catalog");
-    drawBtn(400, btnY, 384, 46, COL_CARD, "Full Download");
-    listY0 = btnY + 56;
+    uiButton(BM0_SYNC_XL, BM0_SYNC_Y, BM0_SYNC_W, BM0_SYNC_H, "Sync Catalog", UI_BTN_PRIMARY);
+    uiButton(BM0_SYNC_XR, BM0_SYNC_Y, BM0_SYNC_W, BM0_SYNC_H, "Full Download", UI_BTN_CARD);
   }
 
-  int syncExtra = 0;
   int backExtra = (bmCatLevel > 0) ? 1 : 0;
-  int totalRows = bmCatCount + syncExtra + backExtra;
-
-  int visRows = LIST_MAX_VIS;
-  if (bmCatLevel == 0) visRows = min(LIST_MAX_VIS, (FOOTER_Y - listY0) / LIST_ROW_H);
+  int totalRows = bmCatCount + backExtra;
+  int listY0 = bmCatListY0(bmCatLevel);
+  int visRows = bmCatVisRows(bmCatLevel);
 
   if (bmCatLevel == 0 && bmCatCount == 0) {
-    lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(3);
-    lcd.setCursor(10, listY0 + 10); lcd.print("No catalog");
-    lcd.setCursor(10, listY0 + 38); lcd.print("Sync or full download");
+    lcd.setFont(&fonts::FreeSansBold12pt7b);
+    lcd.setTextDatum(MC_DATUM);
+    lcd.setTextColor(COL_MUTED, COL_BG);
+    lcd.drawString("No catalog yet", LCD_WIDTH / 2, 216);
+    lcd.setFont(&fonts::FreeSans9pt7b);
+    lcd.drawString("Tap Sync Catalog or Full Download to fetch it", LCD_WIDTH / 2, 244);
   }
 
   for (int row = 0; row < visRows; row++) {
@@ -718,21 +761,20 @@ void drawBmCatBrowser() {
 
     int y = listY0 + row * LIST_ROW_H;
     bool sel = (idx == bmCatSel);
-
     String label;
+    bool mutedRow = false;
     if (idx == 0 && bmCatLevel > 0) {
-      lcd.setTextSize(2);
       label = "< BACK";
+      mutedRow = true;
     } else {
-      lcd.setTextSize(3);
       int eIdx = idx - backExtra;
       if (eIdx < 0 || eIdx >= bmCatCount) break;
       label = String(bmCatEntries[eIdx].label);
-      if (label.length() > 22) label = label.substring(0, 21) + "~";
+      if (bmCatLevel < 3) label += "/";
+      if (label.length() > 32) label = label.substring(0, 31) + "~";
     }
 
-    int bw = LIST_BTN_W, bh = LIST_BTN_H;
-    drawBtn(8, y, bw, bh, COL_CARD, label.c_str());
+    uiRow(LIST_X, y, LIST_BTN_W, LIST_BTN_H, label.c_str(), sel, mutedRow, false);
   }
   int scrollH = visRows * LIST_ROW_H;
   drawScrollbar(bmCatScroll, totalRows, listY0, scrollH);
@@ -746,11 +788,7 @@ void bmOledSyncCatalogQuick() {
     return;
   }
 
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("BambuMan Sync");
-  lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(3);
-  lcd.setCursor(10, 138); lcd.print("1/3 Find ZIP...");
-  drawFooter(); lcd.display();
+  bmProgressScreen("1/3 Find ZIP...");
   ledSet(0, 0, 80);
 
   String zipUrl = bmFindZipUrl();
@@ -761,10 +799,7 @@ void bmOledSyncCatalogQuick() {
     return;
   }
 
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("BambuMan Sync");
-  lcd.setCursor(10, 138); lcd.print("2/3 Read catalog...");
-  drawFooter(); lcd.display();
+  bmProgressScreen("2/3 Read catalog...");
 
   // HEAD → file size
   long fileSize = 0;
@@ -824,10 +859,7 @@ void bmOledSyncCatalogQuick() {
     return;
   }
 
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("BambuMan Sync");
-  lcd.setCursor(10, 138); lcd.print("3/3 Writing...");
-  drawFooter(); lcd.display();
+  bmProgressScreen("3/3 Writing...");
   ledSet(255, 200, 0);
 
   if (!FFat.exists("/BM")) FFat.mkdir("/BM");
@@ -908,11 +940,7 @@ void bmOledSyncCatalogQuick() {
 
   bmCacheInvalidate();
   ledFlash(0, 255, 0, 3);
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("BambuMan Sync");
-  lcd.setCursor(10, 138); lcd.print("Done!");
-  lcd.setCursor(10, 166); lcd.print(String(count) + " entries");
-  drawFooter(); lcd.display();
+  bmProgressScreen("Done!", (String(count) + " entries").c_str());
   ledSet(0, 0, 40);
 
   unsigned long t0 = millis();
@@ -932,11 +960,7 @@ void bmOledSyncCatalog() {
   }
 
   // Step 1 – find ZIP URL
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("BambuMan Sync");
-  lcd.setCursor(10, 138);
-  lcd.print("1/4 Find ZIP...");
-  drawFooter();
+  bmProgressScreen("1/4 Find ZIP...");
   ledSet(0, 0, 80);
 
   String zipUrl = bmFindZipUrl();
@@ -948,11 +972,7 @@ void bmOledSyncCatalog() {
   }
 
   // Step 2 – HEAD → file size
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("BambuMan Sync");
-  lcd.setCursor(10, 138);
-  lcd.print("2/4 Getting size...");
-  drawFooter();
+  bmProgressScreen("2/4 Getting size...");
   long fileSize = 0;
   {
     HTTPClient hc;
@@ -970,11 +990,7 @@ void bmOledSyncCatalog() {
   }
 
   // Step 3 – download full ZIP and extract
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("BambuMan Sync");
-  lcd.setCursor(10, 138);
-  lcd.print("3/4 Download & extract...");
-  drawFooter();
+  bmProgressScreen("3/4 Download & extract...");
   ledSet(255, 200, 0);
 
   // Ensure fresh catalog
@@ -1061,14 +1077,7 @@ void bmOledSyncCatalog() {
     if (millis() - lastDraw > 500) {
       lastDraw = millis();
       int pct = fileSize > 0 ? (int)(downloaded * 100LL / fileSize) : 0;
-      lcd.fillScreen(COL_BG);
-      drawStatusBar(); drawSubHeader("BambuMan Sync");
-      lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(3);
-      lcd.setCursor(10, 138);
-      lcd.print("3/4 Extracting...");
-      lcd.setCursor(10, 166);
-      lcd.print(String(pct) + "%  " + String(count) + " files");
-      drawFooter();
+      bmProgressScreen("3/4 Extracting...", (String(count) + " files").c_str(), pct);
       yield();
     }
 
@@ -1167,13 +1176,7 @@ void bmOledSyncCatalog() {
 
   // Success screen
   ledFlash(0, 255, 0, 3);
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("BambuMan Sync");
-  lcd.setCursor(10, 138);
-  lcd.print("Done!");
-  lcd.setCursor(10, 166);
-  lcd.print(String(count) + " files");
-  drawFooter();
+  bmProgressScreen("Done!", (String(count) + " files").c_str());
   ledSet(0, 0, 40);
 
   unsigned long t0 = millis();
@@ -1348,8 +1351,7 @@ static void processBmCatBrowseTap() {
 static void scrollBmCatBrowse(int dir) {
   int backExtra = (bmCatLevel > 0) ? 1 : 0;
   int totalRows = bmCatCount + backExtra;
-  int visRows = LIST_MAX_VIS;
-  if (bmCatLevel == 0) visRows = min(LIST_MAX_VIS, (FOOTER_Y - 196) / LIST_ROW_H);
+  int visRows = bmCatVisRows(bmCatLevel);
   if (totalRows <= visRows) return;
   bmCatScroll = constrain(bmCatScroll + dir, 0, totalRows - visRows);
   bmCatSel = constrain(bmCatSel, bmCatScroll, bmCatScroll + visRows - 1);

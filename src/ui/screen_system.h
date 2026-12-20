@@ -1,45 +1,78 @@
 // screen_system.h — extracted from main.cpp
 
+// System screen action geometry (shared with handleTouch() in main.cpp)
+#define SYS_DEL_BTN_X 200
+#define SYS_DEL_BTN_Y 330
+#define SYS_DEL_BTN_W 400
+#define SYS_DEL_BTN_H 46
+#define SYS_CFM_DEL_X 140
+#define SYS_CFM_DEL_Y 286
+#define SYS_CFM_DEL_W 240
+#define SYS_CFM_DEL_H 46
+#define SYS_CFM_CAN_X 420
+#define SYS_CFM_CAN_Y 286
+#define SYS_CFM_CAN_W 240
+#define SYS_CFM_CAN_H 46
+
+static void sysInfoRow(int x, int y, int w, const char* label, const char* value, uint16_t vc = COL_TEXT) {
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(ML_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BAR);
+  lcd.drawString(label, x, y);
+  lcd.setTextDatum(MR_DATUM);
+  lcd.setTextColor(vc, COL_BAR);
+  lcd.drawString(value, x + w, y);
+}
+
 void enterWifiInfo() {
   DBGLN("[STATE] -> SYSTEM");
   appState = S_WIFI_INFO;
+  g_navTab = 2;
+  uiSetStatus("System status", COL_ACC);
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader("System");
-  lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(2);
 
-  int y = 120;
-  int c1 = 10, c2 = 190;
-
-  if (WiFi.status() == WL_CONNECTED) {
-    ledSet(0, 80, 80);
-    lcd.setCursor(c1, y); lcd.print("WiFi:");  lcd.setCursor(c2, y); lcd.print("Connected"); y += 26;
-    lcd.setCursor(c1, y); lcd.print("SSID:");  lcd.setCursor(c2, y); lcd.print(wifiSSID); y += 26;
-    lcd.setCursor(c1, y); lcd.print("IP:");    lcd.setCursor(c2, y); lcd.print(WiFi.localIP().toString()); y += 26;
-    lcd.setCursor(c1, y); lcd.print("Mode:");  lcd.setCursor(c2, y); lcd.print("Station (STA)"); y += 26;
-  } else {
-    ledSet(80, 40, 0);
-    lcd.setCursor(c1, y); lcd.print("WiFi:");  lcd.setCursor(c2, y); lcd.print("Not connected"); y += 26;
-    lcd.setCursor(c1, y); lcd.print("Mode:");  lcd.setCursor(c2, y); lcd.print("Access Point (AP)"); y += 26;
-    lcd.setCursor(c1, y); lcd.print("SSID:");  lcd.setCursor(c2, y); lcd.print(AP_SSID); y += 26;
-    lcd.setCursor(c1, y); lcd.print("IP:");    lcd.setCursor(c2, y); lcd.print("192.168.4.1"); y += 26;
-  }
-  y += 8;
-
-  int heap = ESP.getFreeHeap();
-  int fatTotal = FFat.totalBytes();
-  int fatUsed = FFat.usedBytes();
-
-  lcd.setCursor(c1, y); lcd.print("Free Heap:"); lcd.setCursor(c2, y); lcd.print(heap); lcd.print(" bytes"); y += 26;
-  lcd.setCursor(c1, y); lcd.print("FAT:");       lcd.setCursor(c2, y); lcd.print(fatUsed / 1024); lcd.print(" / "); lcd.print(fatTotal / 1024); lcd.print(" kB"); y += 26;
-
-  // Count dump files
+  bool sta = (WiFi.status() == WL_CONNECTED);
   int dumpCount = 0;
   countDumpFiles("/", dumpCount);
-  lcd.setCursor(c1, y); lcd.print("Tag Dumps:"); lcd.setCursor(c2, y); lcd.print(dumpCount); y += 26;
 
-  // Delete all tags button
-  int btnY = 360;
-  drawBtn(200, btnY, 400, 56, COL_RED, "Delete All Tags");
+  // ── Network card (left) ──
+  uiDrawCard(12, UI_BODY_Y, 388, 164, 10);
+  lcd.setFont(&fonts::FreeSansBold9pt7b);
+  lcd.setTextDatum(ML_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BAR);
+  lcd.drawString("NETWORK", 28, UI_BODY_Y + 18);
+  int y = UI_BODY_Y + 42;
+  sysInfoRow(28, y, 356, "Status", sta ? "Connected" : (WiFi.getMode() == WIFI_AP ? "Hotspot (AP)" : "Offline"),
+             sta ? COL_ACC : COL_AMBER); y += 25;
+  sysInfoRow(28, y, 356, "SSID", sta ? WiFi.SSID().c_str() : AP_SSID); y += 25;
+  sysInfoRow(28, y, 356, "IP", sta ? WiFi.localIP().toString().c_str() : "192.168.4.1"); y += 25;
+  sysInfoRow(28, y, 356, "Mode", sta ? "Station (STA)" : "Access Point (AP)");
+
+  // ── Device card (right) ──
+  uiDrawCard(412, UI_BODY_Y, 376, 164, 10);
+  lcd.setFont(&fonts::FreeSansBold9pt7b);
+  lcd.setTextDatum(ML_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BAR);
+  lcd.drawString("DEVICE", 428, UI_BODY_Y + 18);
+  y = UI_BODY_Y + 42;
+  char vbuf[40];
+  snprintf(vbuf, sizeof(vbuf), "%u kB", (unsigned)(ESP.getFreeHeap() / 1024));
+  sysInfoRow(428, y, 344, "Free heap", vbuf); y += 25;
+  snprintf(vbuf, sizeof(vbuf), "%u / %u kB",
+           (unsigned)(FFat.usedBytes() / 1024), (unsigned)(FFat.totalBytes() / 1024));
+  sysInfoRow(428, y, 344, "FAT", vbuf); y += 25;
+  snprintf(vbuf, sizeof(vbuf), "%d", dumpCount);
+  sysInfoRow(428, y, 344, "Tag dumps", vbuf); y += 25;
+  snprintf(vbuf, sizeof(vbuf), "v" FIRMWARE_VERSION);
+  sysInfoRow(428, y, 344, "Firmware", vbuf);
+
+  // Caption + delete button
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_DIM, COL_BG);
+  lcd.drawString("Removes all tag dumps from the FAT storage", LCD_WIDTH / 2, 300);
+  uiButton(SYS_DEL_BTN_X, SYS_DEL_BTN_Y, SYS_DEL_BTN_W, SYS_DEL_BTN_H, "Delete All Tags", UI_BTN_DANGER);
 
   drawFooter(); lcd.display();
 }

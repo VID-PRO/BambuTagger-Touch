@@ -1,47 +1,93 @@
 // screen_readtag.h — extracted from main.cpp
 
 void drawTagInfo(const TagInfo* t, int) {
-  lcd.fillScreen(TFT_BLACK);
+  g_navTab = 0;
+  lcd.fillScreen(COL_BG);
   drawStatusBar();
-  {
-    const char* srcLabel;
-    switch (t->tagSource) {
-      case TAG_SRC_BAMBU:        srcLabel = "Bambu Tag";  break;
-      case TAG_SRC_TIGERTAG:     srcLabel = "TigerTag";   break;
-      case TAG_SRC_OPENSPOOL:    srcLabel = "OpenSpool";  break;
-      case TAG_SRC_OPENTAG3D:   srcLabel = "OpenTag3D";  break;
-      case TAG_SRC_SPOOLEASE:    srcLabel = "SpoolEase";  break;
-      case TAG_SRC_UNKNOWN_NTAG: srcLabel = "NTAG";       break;
-      default:                   srcLabel = "Tag Info";   break;
-    }
-    drawSubHeader(srcLabel);
+  const char* srcLabel;
+  switch (t->tagSource) {
+    case TAG_SRC_BAMBU:        srcLabel = "Bambu Tag";  break;
+    case TAG_SRC_TIGERTAG:     srcLabel = "TigerTag";   break;
+    case TAG_SRC_OPENSPOOL:    srcLabel = "OpenSpool";  break;
+    case TAG_SRC_OPENTAG3D:   srcLabel = "OpenTag3D";  break;
+    case TAG_SRC_SPOOLEASE:    srcLabel = "SpoolEase";  break;
+    case TAG_SRC_UNKNOWN_NTAG: srcLabel = "NTAG";       break;
+    default:                   srcLabel = "Tag Info";   break;
+  }
+  drawSubHeader(srcLabel);
+
+  // Left info card (12 rows)
+  uiDrawCard(12, UI_BODY_Y, 470, 308, 10);
+  static const char* labels[12] = {
+    "Type", "Sub Type", nullptr, nullptr, "UID", "Diameter",
+    "Weight", "Length", "Nozzle", "Bed", "Dry Temp", "Dry Time"
+  };
+  const char* values[12];
+  char bufVariant[36], bufMat[36], bufUid[16], bufDia[16], bufWeight[16],
+       bufLen[16], bufNoz[20], bufBed[12], bufDry[12], bufDryT[12];
+  snprintf(bufVariant, sizeof(bufVariant), "%s", t->variantId);
+  snprintf(bufMat, sizeof(bufMat), "%s", t->materialId);
+  snprintf(bufUid, sizeof(bufUid), "%02X%02X%02X%02X", t->uid[0], t->uid[1], t->uid[2], t->uid[3]);
+  snprintf(bufDia, sizeof(bufDia), "%.2f mm", t->diameter);
+  snprintf(bufWeight, sizeof(bufWeight), "%u g", t->spoolWeight);
+  snprintf(bufLen, sizeof(bufLen), "%u m", t->filamentLength);
+  if (t->maxNozzleTemp > 0) snprintf(bufNoz, sizeof(bufNoz), "%u-%u C", t->minNozzleTemp, t->maxNozzleTemp);
+  else snprintf(bufNoz, sizeof(bufNoz), "%u C", t->minNozzleTemp);
+  snprintf(bufBed, sizeof(bufBed), "%u C", t->bedTemp);
+  snprintf(bufDry, sizeof(bufDry), "%u C", t->dryTemp);
+  snprintf(bufDryT, sizeof(bufDryT), "%u h", t->dryTime);
+  const char* matLabel = (t->tagSource == TAG_SRC_BAMBU) ? "Material ID" : "Mat Label";
+  const char* varLabel = (t->tagSource == TAG_SRC_BAMBU) ? "Variant" : "Brand";
+  values[0] = t->filamentType;
+  values[1] = t->detailedType;
+  values[2] = bufVariant;
+  values[3] = bufMat;
+  values[4] = bufUid;
+  values[5] = bufDia;
+  values[6] = bufWeight;
+  values[7] = bufLen;
+  values[8] = bufNoz;
+  values[9] = bufBed;
+  values[10] = bufDry;
+  values[11] = bufDryT;
+  for (int i = 0; i < 12; i++) {
+    int y = UI_BODY_Y + 12 + i * 24;
+    lcd.setFont(&fonts::FreeSans9pt7b);
+    lcd.setTextDatum(ML_DATUM);
+    lcd.setTextColor(COL_MUTED, COL_BAR);
+    lcd.drawString(labels[i] ? labels[i] : (i == 2 ? varLabel : matLabel), 24, y);
+    lcd.setTextColor(COL_TEXT, COL_BAR);
+    lcd.drawString(values[i], 140, y);
   }
 
-  lcd.setTextSize(3);
-
-  int y = 125;
-  int c1 = 10, c2 = 230;
-  lcd.setTextColor(TFT_WHITE, TFT_BLACK);
-  lcd.setCursor(c1, y); lcd.print("Type:");    lcd.setCursor(c2, y); lcd.print(t->filamentType); y += 26;
-  lcd.setCursor(c1, y); lcd.print("Sub Type:");     lcd.setCursor(c2, y); lcd.print(t->detailedType); y += 26;
-  lcd.setCursor(c1, y); lcd.print(t->tagSource == TAG_SRC_BAMBU ? "Variant:" : "Brand:"); lcd.setCursor(c2, y); lcd.print(t->variantId); y += 26;
-  lcd.setCursor(c1, y); lcd.print(t->tagSource == TAG_SRC_BAMBU ? "Material ID:" : "Mat Label:"); lcd.setCursor(c2, y); lcd.print(t->materialId); y += 26;
-  lcd.setCursor(c1, y); lcd.print("UID:");     lcd.setCursor(c2, y); lcd.printf("%02X%02X%02X%02X", t->uid[0], t->uid[1], t->uid[2], t->uid[3]); y += 26;
-  //lcd.setCursor(c1, y); lcd.print("Color:");   lcd.setCursor(c2, y); lcd.printf("#%02X%02X%02X", t->colorR, t->colorG, t->colorB);
-  y += 26;
-  lcd.setCursor(c1, y); lcd.print("Diameter:");    lcd.setCursor(c2, y); lcd.printf("%.2fmm", t->diameter); y += 26;
-  lcd.setCursor(c1, y); lcd.print("Weight:");  lcd.setCursor(c2, y); lcd.printf("%dg", t->spoolWeight); y += 26;
-  lcd.setCursor(c1, y); lcd.print("Length:");  lcd.setCursor(c2, y); lcd.printf("%dm", t->filamentLength); y += 26;
-  lcd.setCursor(c1, y); lcd.print("Nozzle Temp:");  lcd.setCursor(c2, y); lcd.printf("%d-%dC", t->minNozzleTemp, t->maxNozzleTemp); y += 26;
-  lcd.setCursor(c1, y); lcd.print("Bed Temp:");     lcd.setCursor(c2, y); lcd.printf("%dC", t->bedTemp); y += 26;
-  lcd.setCursor(c1, y); lcd.print("Dry Temp:");     lcd.setCursor(c2, y); lcd.printf("%dC", t->dryTemp); y += 26;
-  lcd.setCursor(c1, y); lcd.print("Dry Time:"); lcd.setCursor(c2, y); lcd.printf("%dh", t->dryTime);
-
+  // Right colour card
+  uiDrawCard(494, UI_BODY_Y, 294, 308, 10);
+  lcd.setFont(&fonts::FreeSansBold9pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BAR);
+  lcd.drawString("COLOR", 641, UI_BODY_Y + 16);
   uint16_t swatch = lcd.color565(t->colorR, t->colorG, t->colorB);
-  lcd.fillRoundRect(560, 135, 190, 90, 8, swatch);
-  lcd.drawRoundRect(560, 135, 190, 90, 8, TFT_WHITE);
-  lcd.setCursor(595, 245); lcd.printf("#%02X%02X%02X", t->colorR, t->colorG, t->colorB);
+  lcd.fillRoundRect(510, UI_BODY_Y + 28, 262, 136, 10, swatch);
+  lcd.drawRoundRect(510, UI_BODY_Y + 28, 262, 136, 10, COL_DIM);
+  char hex[12];
+  snprintf(hex, sizeof(hex), "#%02X%02X%02X", t->colorR, t->colorG, t->colorB);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  lcd.setTextColor(COL_TEXT, COL_BAR);
+  lcd.drawString(hex, 641, UI_BODY_Y + 186);
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextColor(COL_ACC, COL_BAR);
+  lcd.drawString(srcLabel, 641, UI_BODY_Y + 214);
+  char uid[16];
+  snprintf(uid, sizeof(uid), "UID %02X%02X%02X%02X", t->uid[0], t->uid[1], t->uid[2], t->uid[3]);
+  lcd.setTextColor(COL_MUTED, COL_BAR);
+  lcd.drawString(uid, 641, UI_BODY_Y + 238);
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextColor(COL_DIM, COL_BAR);
+  lcd.drawString("Tap header for menu", 641, UI_BODY_Y + 282);
 
+  char st[48];
+  snprintf(st, sizeof(st), "Tag read · %s %s", t->filamentType, t->detailedType);
+  uiSetStatus(st, COL_ACC);
   drawFooter(); lcd.display();
 }
 

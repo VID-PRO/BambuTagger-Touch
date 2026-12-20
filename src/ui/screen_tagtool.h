@@ -11,21 +11,36 @@ static const int presetColorCount = 12;
 
 static bool pickColor(uint8_t& r, uint8_t& g, uint8_t& b) {
   int sel = 0;
+  const int cols = 4;
+  const int bw = 184, bh = 78, gapX = 12, gapY = 14;
+  const int x0 = (LCD_WIDTH - (cols * bw + (cols - 1) * gapX)) / 2;
+  const int y0 = 92;
   while (true) {
+    g_navTab = 1;
+    uiSetStatus("Select color", COL_ACC);
     lcd.fillScreen(COL_BG);
     drawStatusBar(); drawSubHeader("Select Color");
-    int cols = 4;
-    int bw = 180, bh = 56, gapX = 16, gapY = 12;
-    int x0 = (LCD_WIDTH - cols * (bw + gapX) + gapX) / 2;
-    int y0 = 130;
     for (int i = 0; i < presetColorCount; i++) {
       int col = i % cols, row = i / cols;
       int x = x0 + col * (bw + gapX);
       int y = y0 + row * (bh + gapY);
       uint16_t color16 = lcd.color565(presetColors[i].r, presetColors[i].g, presetColors[i].b);
-      uint16_t bg = (i == sel) ? COL_BLUE : color16;
-      drawBtn(x, y, bw, bh, bg, presetColors[i].name);
+      uint16_t fg = (presetColors[i].r + presetColors[i].g + presetColors[i].b > 380) ? TFT_BLACK : TFT_WHITE;
+      if (i == sel) {
+        lcd.drawRoundRect(x - 3, y - 3, bw + 6, bh + 6, 11, COL_ACC);
+        lcd.drawRoundRect(x - 2, y - 2, bw + 4, bh + 4, 10, COL_ACC);
+      }
+      lcd.fillRoundRect(x, y, bw, bh, 8, color16);
+      lcd.drawRoundRect(x, y, bw, bh, 8, COL_BORDER);
+      lcd.setFont(&fonts::FreeSansBold12pt7b);
+      lcd.setTextDatum(MC_DATUM);
+      lcd.setTextColor(fg, color16);
+      lcd.drawString(presetColors[i].name, x + bw / 2, y + bh / 2);
     }
+    lcd.setFont(&fonts::FreeSans9pt7b);
+    lcd.setTextDatum(MC_DATUM);
+    lcd.setTextColor(COL_MUTED, COL_BG);
+    lcd.drawString("Tap a colour swatch to continue", LCD_WIDTH / 2, 372);
     drawFooter(); lcd.display();
 
     unsigned long t0 = millis();
@@ -35,7 +50,7 @@ static bool pickColor(uint8_t& r, uint8_t& g, uint8_t& b) {
       if (touchGet(&tx, &ty)) { while (touchGet(&tx, &ty)) { delay(10); } break; }
       delay(10);
     }
-    if (tx < 0 || ty < 64) return false;
+    if (tx < 0 || ty < UI_HEADER_H) return false;
 
     for (int i = 0; i < presetColorCount; i++) {
       int col = i % cols, row = i / cols;
@@ -66,18 +81,20 @@ static bool pickTemp(uint16_t& tMin, uint16_t& tMax) {
     "PC 250-280", "PA 260-300",
   };
   const int tempCount = 8;
+  const int bw = 372, bh = 56, gapX = 16, gapY = 10;
+  const int x0 = (LCD_WIDTH - (2 * bw + gapX)) / 2;
+  const int y0 = 90;
 
   while (true) {
+    g_navTab = 1;
+    uiSetStatus("Select temperature", COL_ACC);
     lcd.fillScreen(COL_BG);
     drawStatusBar(); drawSubHeader("Select Temperature");
-    int bw = 380, bh = 52, gap = 8;
-    int x0 = (LCD_WIDTH - 2 * bw) / 3;
     for (int i = 0; i < tempCount; i++) {
       int col = i % 2, row = i / 2;
-      int x = x0 + col * (bw + gap);
-      int y = 130 + row * (bh + gap);
-      uint16_t bg = (i == sel) ? COL_BLUE : COL_CARD;
-      drawBtn(x, y, bw, bh, bg, tempLabels[i]);
+      int x = x0 + col * (bw + gapX);
+      int y = y0 + row * (bh + gapY);
+      uiButton(x, y, bw, bh, tempLabels[i], (i == sel) ? UI_BTN_SELECTED : UI_BTN_CARD);
     }
     drawFooter(); lcd.display();
 
@@ -88,12 +105,12 @@ static bool pickTemp(uint16_t& tMin, uint16_t& tMax) {
       if (touchGet(&tx, &ty)) { while (touchGet(&tx, &ty)) { delay(10); } break; }
       delay(10);
     }
-    if (tx < 0 || ty < 64) return false;
+    if (tx < 0 || ty < UI_HEADER_H) return false;
 
     for (int i = 0; i < tempCount; i++) {
       int col = i % 2, row = i / 2;
-      int x = x0 + col * (bw + gap);
-      int y = 130 + row * (bh + gap);
+      int x = x0 + col * (bw + gapX);
+      int y = y0 + row * (bh + gapY);
       if (tx >= x && tx <= x + bw && ty >= y && ty <= y + bh) {
         tMin = temps[i][0]; tMax = temps[i][1];
         return true;
@@ -199,8 +216,8 @@ void processGen4Manage() {
         httpServer.handleClient();
         int tx, ty;
         if (touchGet(&tx, &ty)) {
-          int bw = 350, bh = 72, gap = 12, startY = 72;
-          int bx = (LCD_WIDTH - bw) / 2;
+          int bw = GEN2_MENU_W, bh = GEN2_MENU_H, gap = GEN2_MENU_GAP, startY = GEN2_MENU_Y;
+          int bx = GEN2_MENU_X;
           for (int i = 0; i < 4; i++) {
             int by = startY + i * (bh + gap);
             if (tx >= bx && tx <= bx + bw && ty >= by && ty <= by + bh)
@@ -275,8 +292,8 @@ void processGen4Manage() {
       httpServer.handleClient();
       int tx, ty;
       if (touchGet(&tx, &ty)) {
-        int bw = 350, bh = 80, gap = 16, startY = 80;
-        int bx = (LCD_WIDTH - bw) / 2;
+        int bw = GEN4_MENU_W, bh = GEN4_MENU_H, gap = GEN4_MENU_GAP, startY = GEN4_MENU_Y;
+        int bx = GEN4_MENU_X;
         for (int i = 0; i < 3; i++) {
           int by = startY + i * (bh + gap);
           if (tx >= bx && tx <= bx + bw && ty >= by && ty <= by + bh)

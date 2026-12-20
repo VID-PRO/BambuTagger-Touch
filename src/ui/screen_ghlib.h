@@ -410,25 +410,34 @@ bool ghSaveFile(const String& rawUrl, const String& localName) {
   return false;
 }
 void drawGhBrowser() {
+  g_navTab = 0;
+  uiSetStatus("GitHub library", COL_ACC);
   lcd.fillScreen(COL_BG);
 
   drawStatusBar(); drawSubHeader("GitHub Library");
 
-  // Breadcrumb
+  // Breadcrumb / repository caption
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(ML_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BG);
   if (ghDepth > 0) {
-    lcd.setTextColor(COL_SUBTEXT, COL_BG); lcd.setTextSize(2);
-    lcd.setCursor(12, 120);
     String crumb = ghStack[ghDepth - 1];
-    if (crumb.length() > 44) crumb = "..." + crumb.substring(crumb.length() - 41);
-    lcd.print(crumb);
+    if (crumb.length() > 54) crumb = "..." + crumb.substring(crumb.length() - 51);
+    lcd.drawString(crumb.c_str(), LIST_X, 88);
+  } else {
+    lcd.drawString("queengooborg/Bambu-Lab-RFID-Library", LIST_X, 88);
   }
 
   int headerRows = (ghDepth == 0) ? 1 : 2;
   int totalRows  = ghCount + headerRows;
 
   if (totalRows == headerRows) {
-    lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(3);
-    lcd.setCursor(10, 138); lcd.print("(empty)");
+    lcd.setFont(&fonts::FreeSans12pt7b);
+    lcd.setTextDatum(MC_DATUM);
+    lcd.setTextColor(COL_MUTED, COL_BG);
+    lcd.drawString("Folder is empty", LCD_WIDTH / 2, 210);
+    drawScrollbar(ghScroll, totalRows, LIST_ROW_Y0, LIST_MAX_VIS * LIST_ROW_H);
+    drawFooter(); lcd.display();
     return;
   }
 
@@ -438,24 +447,22 @@ void drawGhBrowser() {
 
     int y = LIST_ROW_Y0 + row * LIST_ROW_H;
     bool sel = (idx == ghSel);
-
     String label;
+    bool mutedRow = false;
     if (idx == 0) {
-      lcd.setTextSize(2);
       label = (ghDepth == 0) ? "<< MENU" : "< BACK";
+      mutedRow = true;
     } else if (idx == 1 && ghDepth > 0) {
-      lcd.setTextSize(2);
       label = "<< MENU";
+      mutedRow = true;
     } else {
-      lcd.setTextSize(3);
       int eIdx = idx - headerRows;
       label = String(ghEntries[eIdx].name);
-      if (label.length() > 22) label = label.substring(0, 21) + "~";
-      if (!ghEntries[eIdx].isDir) label = "  " + label;
+      if (ghEntries[eIdx].isDir) label += "/";
+      if (label.length() > 32) label = label.substring(0, 31) + "~";
     }
 
-    int bw = LIST_BTN_W, bh = LIST_BTN_H;
-    drawBtn(8, y, bw, bh, COL_CARD, label.c_str());
+    uiRow(LIST_X, y, LIST_BTN_W, LIST_BTN_H, label.c_str(), sel, mutedRow, false);
   }
   drawScrollbar(ghScroll, totalRows, LIST_ROW_Y0, LIST_MAX_VIS * LIST_ROW_H);
   drawFooter(); lcd.display();
@@ -517,12 +524,22 @@ static void processGhBrowseTap() {
   String localName = buildDumpFilePath(String(entry.path));
   appState = S_GH_DOWNLOAD;
   ledSet(255, 200, 0);
-  lcd.fillScreen(COL_BG); drawStatusBar(); drawSubHeader("Downloading...");
-  lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(2);
-  lcd.setCursor(10, 138);
+  lcd.fillScreen(COL_BG); g_navTab = 0; uiSetStatus("Downloading...", COL_AMBER);
+  drawStatusBar(); drawSubHeader("GitHub Library");
+  uiDrawCard(80, 110, 640, 200, 12);
+  lcd.setFont(&fonts::FreeSansBold9pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BAR);
+  lcd.drawString("DOWNLOADING", LCD_WIDTH / 2, 136);
   String shortName = localName;
-  if (shortName.length() > 30) shortName = shortName.substring(0, 29) + "~";
-  lcd.print(shortName);
+  if (shortName.length() > 46) shortName = "..." + shortName.substring(shortName.length() - 43);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  lcd.setTextColor(COL_TEXT, COL_BAR);
+  lcd.drawString(shortName.c_str(), LCD_WIDTH / 2, 174);
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextColor(COL_MUTED, COL_BAR);
+  lcd.drawString("Saving to local FAT storage...", LCD_WIDTH / 2, 214);
+  drawFooter(); lcd.display();
   bool ok = ghSaveFile(rawUrl, localName);
   if (ok) {
     ledFlash(0, 255, 0, 3);

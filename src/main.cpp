@@ -53,7 +53,7 @@
 // ──────────────────────────────────────────────────────────────
 #include "config.h"
 #include "ui/splash_jpg.h"
-#include "ui/logo_bitmap.h"
+#include "ui/logo_wordmark.h"
 #include <SPI.h>
 #include <MFRC522.h>
 #include <Wire.h>
@@ -260,17 +260,41 @@ int menuSel = 0;
 int menuScroll = 0;
 String bmFetchUid = "";  // UID fetched from BambuMan
 
+// ── Shared display state / SpoolBuddy-style shell helpers ─────
+enum UiButtonStyle : uint8_t {
+  UI_BTN_CARD = 0,     // dark card, grey border
+  UI_BTN_PRIMARY,      // green fill, green border
+  UI_BTN_SELECTED,     // dark green tint, green border
+  UI_BTN_DANGER,       // dark red fill, red border
+  UI_BTN_GHOST         // dark card, muted text
+};
+
+static char g_statusText[64] = "System Ready";
+static uint16_t g_statusTone = COL_ACC;
+static int8_t g_navTab = 0;  // 0 = Menu, 1 = Write, 2 = System
+
 // Forward declarations for display helpers used before definition
 static void drawBtn(int x, int y, int w, int h, uint16_t bg, const char* label);
+static void uiButton(int x, int y, int w, int h, const char* label, uint8_t style = UI_BTN_CARD);
+static void uiRow(int x, int y, int w, int h, const char* label, bool selected = false,
+                  bool muted = false, bool danger = false);
+static void uiDrawCard(int x, int y, int w, int h, int radius = 10);
+static void uiActionCaption(const char* text);
+static void uiSetStatus(const char* text, uint16_t tone = COL_ACC);
+static void uiDefaultStatus();
+static bool uiHandleNavTap(int tx, int ty);
 static void drawStatusBar();
 static void drawSubHeader(const char* title);
-uint16_t* logoBuffer = nullptr;  // pre‑composed logo (transparent→COL_SIDEBAR)
+uint16_t* wordmarkBuffer = nullptr;  // pre‑swapped 118×24 BambuTagger wordmark
 static void drawFooter();
 void showStatus(const char* msg);
 static void countDumpFiles(const String& path, int& count);
 void drawProgressBar(int pct, const char* phase, const char* label);
 bool bmCatLoadLevel();
 void drawBmCatBrowser();
+void enterMainMenu();
+void enterWriteTag();
+void enterWifiInfo();
 
 // ──────────────────────────────────────────────────────────────
 //  HKDF-SHA256  (RFC 5869)
@@ -1552,28 +1576,38 @@ static uint8_t gen4GetMode() {
 
 /* Touch action menu for Gen4 Seal/Unlock/Skip.
    sel: 0=Skip, 1=Seal (0x00), 2=Unlock (0x03) */
+// Gen4 / Gen2 action menu geometry (shared with the touch loops in screen_tagtool.h)
+#define GEN4_MENU_X    150
+#define GEN4_MENU_W    500
+#define GEN4_MENU_Y    106
+#define GEN4_MENU_H    68
+#define GEN4_MENU_GAP  12
+#define GEN2_MENU_X    150
+#define GEN2_MENU_W    500
+#define GEN2_MENU_Y    102
+#define GEN2_MENU_H    58
+#define GEN2_MENU_GAP  10
+
+static void uiActionCaption(const char* text) {
+  if (!text || !text[0]) return;
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BG);
+  lcd.drawString(text, LCD_WIDTH / 2, 88);
+}
+
 static void drawGen4ActionMenu(int sel, const char* header, const char* info) {
+  (void)sel;
+  uiSetStatus("Tag Tool", COL_ACC);
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader(header);
-  int startY = 118;
-  if (info && info[0]) {
-    lcd.setTextColor(COL_SUBTEXT, COL_BG); lcd.setTextSize(3);
-    lcd.setCursor(12, 130); lcd.print(info);
-    startY = 164;
-  }
+  uiActionCaption(info);
   static const char* opts[3] = { "Skip", "Seal", "Unlock" };
-  const int bw = 350, bh = 80, gap = 16;
-  lcd.setTextSize(3);
+  static const uint8_t styles[3] = { UI_BTN_CARD, UI_BTN_PRIMARY, UI_BTN_DANGER };
   for (int i = 0; i < 3; i++) {
-    int x = (LCD_WIDTH - bw) / 2;
-    int y = startY + i * (bh + gap);
-    uint16_t btnColor = (i == 1) ? COL_ACC : (i == 2) ? COL_RED : COL_CARD;
-    drawBtn(x, y, bw, bh, btnColor, opts[i]);
+    int y = GEN4_MENU_Y + i * (GEN4_MENU_H + GEN4_MENU_GAP);
+    uiButton(GEN4_MENU_X, y, GEN4_MENU_W, GEN4_MENU_H, opts[i], styles[i]);
   }
-  lcd.setCursor(LCD_WIDTH / 2 - 70, startY + 3 * (bh + gap) + 10);
-  lcd.setTextColor(COL_SUBTEXT, COL_BG);
-  lcd.setTextSize(2);
-  lcd.print("Tap screen to continue");
   drawFooter(); lcd.display();
 }
 
@@ -1865,22 +1899,16 @@ static bool gen2RepairTag(const uint8_t uid[4]) {
 /* Touch action menu for Gen2 lock/unlock/repair.
    sel: 0=Skip  1=Repair Tag  2=Lock Block 0  3=Unlock Block 0 */
 static void drawGen2ActionMenu(int sel, const char* header, const char* info) {
+  (void)sel;
+  uiSetStatus("Tag Tool", COL_ACC);
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader(header);
-  int startY = 114;
-  if (info && info[0]) {
-    lcd.setTextColor(COL_SUBTEXT, COL_BG); lcd.setTextSize(3);
-    lcd.setCursor(12, 130); lcd.print(info);
-    startY = 162;
-  }
+  uiActionCaption(info);
   static const char* OPTS[] = { "Skip", "Repair Tag", "Lock Block 0", "Unlock Block 0" };
-  const int bw = 350, bh = 60, gap = 6;
-  lcd.setTextSize(3);
+  static const uint8_t styles[4] = { UI_BTN_CARD, UI_BTN_PRIMARY, UI_BTN_CARD, UI_BTN_PRIMARY };
   for (int i = 0; i < 4; i++) {
-    int x = (LCD_WIDTH - bw) / 2;
-    int y = startY + i * (bh + gap);
-    uint16_t btnColor = (i == 1) ? COL_ACC : (i == 3) ? COL_ACC : COL_CARD;
-    drawBtn(x, y, bw, bh, btnColor, OPTS[i]);
+    int y = GEN2_MENU_Y + i * (GEN2_MENU_H + GEN2_MENU_GAP);
+    uiButton(GEN2_MENU_X, y, GEN2_MENU_W, GEN2_MENU_H, OPTS[i], styles[i]);
   }
   drawFooter(); lcd.display();
 }
@@ -2297,95 +2325,161 @@ static bool touchGet(int* tx, int* ty) {
   if (ty) *ty = tp.y;
   return true;
 }
-static void drawBtn(int x, int y, int w, int h, uint16_t bg, const char* label) {
-  lcd.fillRoundRect(x, y, w, h, 4, bg);
-  lcd.setTextColor(COL_TEXT, bg);
+// ── SpoolBuddy-style drawing primitives (dark cards, green accents) ──
+static void uiSetStatus(const char* text, uint16_t tone) {
+  if (!text) text = "";
+  strncpy(g_statusText, text, sizeof(g_statusText) - 1);
+  g_statusText[sizeof(g_statusText) - 1] = '\0';
+  g_statusTone = tone;
+}
+
+static void uiDefaultStatus() {
+  if (WiFi.status() == WL_CONNECTED) uiSetStatus("System Ready", COL_ACC);
+  else if (WiFi.getMode() == WIFI_AP) uiSetStatus("Hotspot Mode (AP)", COL_AMBER);
+  else uiSetStatus("Connecting WiFi...", COL_AMBER);
+}
+
+static void uiDrawCard(int x, int y, int w, int h, int radius) {
+  lcd.fillRoundRect(x, y, w, h, radius, COL_BAR);
+  lcd.drawRoundRect(x, y, w, h, radius, COL_BORDER);
+}
+
+// Centered button: dark card by default, green primary/selected, red danger.
+static void uiButton(int x, int y, int w, int h, const char* label, uint8_t style) {
+  uint16_t bg, border, fg;
+  switch (style) {
+    case UI_BTN_PRIMARY:  bg = COL_ACC_DARK; border = COL_ACC;      fg = COL_TEXT;     break;
+    case UI_BTN_SELECTED: bg = COL_ACC_BG;   border = COL_ACC;      fg = COL_TEXT;     break;
+    case UI_BTN_DANGER:   bg = COL_RED_BG;   border = COL_RED;      fg = COL_RED_SOFT; break;
+    case UI_BTN_GHOST:    bg = COL_BAR;      border = COL_BORDER;   fg = COL_MUTED;    break;
+    default:              bg = COL_BAR;      border = COL_BORDER;   fg = COL_TEXT;     break;
+  }
+  lcd.fillRoundRect(x, y, w, h, 8, bg);
+  lcd.drawRoundRect(x, y, w, h, 8, border);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
   lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(fg, bg);
   lcd.drawString(label, x + w / 2, y + h / 2);
 }
+
+// Left-aligned list row with optional selection / danger styling.
+static void uiRow(int x, int y, int w, int h, const char* label, bool selected,
+                  bool muted, bool danger) {
+  uint16_t bg = selected ? COL_ACC_BG : COL_BAR;
+  uint16_t border = selected ? COL_ACC : COL_BORDER;
+  uint16_t fg = muted ? COL_MUTED : COL_TEXT;
+  if (danger) {
+    bg = COL_RED_BG;
+    border = COL_RED;
+    fg = COL_RED_SOFT;
+  }
+  lcd.fillRoundRect(x, y, w, h, 8, bg);
+  lcd.drawRoundRect(x, y, w, h, 8, border);
+  lcd.setFont(selected ? &fonts::FreeSansBold12pt7b : &fonts::FreeSans12pt7b);
+  lcd.setTextDatum(ML_DATUM);
+  lcd.setTextColor(fg, bg);
+  lcd.drawString(label, x + 16, y + h / 2);
+  if (!danger) {
+    lcd.setFont(&fonts::FreeSansBold12pt7b);
+    lcd.setTextDatum(MR_DATUM);
+    lcd.setTextColor(selected ? COL_ACC : COL_DIM, bg);
+    lcd.drawString(">", x + w - 14, y + h / 2);
+  }
+}
+
+// Legacy helper kept for simple call sites: maps old COL_* backgrounds to styles.
+static void drawBtn(int x, int y, int w, int h, uint16_t bg, const char* label) {
+  uint8_t style = UI_BTN_CARD;
+  if (bg == COL_ACC || bg == COL_BLUE || bg == COL_ACC_DARK) style = UI_BTN_PRIMARY;
+  else if (bg == COL_RED) style = UI_BTN_DANGER;
+  uiButton(x, y, w, h, label, style);
+}
+
+// ── Header: 40 px bar, BambuTagger wordmark | title | WiFi status ──
 static void drawWiFiIcon(int cx, int cy) {
   if (WiFi.status() != WL_CONNECTED) {
-    lcd.setTextSize(3);
-    lcd.setTextDatum(TL_DATUM);
-    lcd.setCursor(cx - 30, cy - 12);
-    lcd.print("AP");
+    lcd.setFont(&fonts::FreeSansBold9pt7b);
+    lcd.setTextDatum(MC_DATUM);
+    lcd.setTextColor(COL_AMBER, COL_BAR);
+    lcd.drawString("AP", cx, cy);
     return;
   }
   long rssi = WiFi.RSSI();
   int bars = (rssi > -55) ? 3 : (rssi > -70) ? 2 : 1;
   uint16_t green = COL_ACC;
-  uint16_t dark  = COL_GREY;
+  uint16_t dark  = COL_DIM;
 
-  // Bottom dot
-  lcd.fillCircle(cx, cy + 14, 3, green);
-
-  // Arc 1 – innermost
-  uint16_t c1 = (bars >= 1) ? green : dark;
-  lcd.fillArc(cx, cy + 8, 4, 8, 225, 315, c1);
-
-  // Arc 2 – middle
-  uint16_t c2 = (bars >= 2) ? green : dark;
-  lcd.fillArc(cx, cy, 11, 15, 225, 315, c2);
-
-  // Arc 3 – outermost
-  uint16_t c3 = (bars >= 3) ? green : dark;
-  lcd.fillArc(cx, cy - 8, 18, 22, 225, 315, c3);
+  lcd.fillCircle(cx, cy + 9, 2, green);
+  lcd.fillArc(cx, cy + 5, 3, 6, 225, 315, bars >= 1 ? green : dark);
+  lcd.fillArc(cx, cy + 1, 7, 10, 225, 315, bars >= 2 ? green : dark);
+  lcd.fillArc(cx, cy - 3, 11, 14, 225, 315, bars >= 3 ? green : dark);
 }
 
 static void drawStatusBar() {
-  lcd.fillRect(0, 0, LCD_WIDTH, 64, COL_SIDEBAR);
-  if (logoBuffer) lcd.pushImage(4, 0, LOGO_W, LOGO_H, logoBuffer);
-  lcd.setTextColor(COL_TEXT, COL_SIDEBAR); lcd.setTextSize(5);
+  lcd.fillRect(0, 0, LCD_WIDTH, UI_HEADER_H, COL_BAR);
+  lcd.fillRect(0, UI_HEADER_H - 1, LCD_WIDTH, 1, COL_BORDER);
+  if (wordmarkBuffer) lcd.pushImage(10, 8, WORDMARK_W, WORDMARK_H, wordmarkBuffer);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
   lcd.setTextDatum(MC_DATUM);
-  lcd.drawString("BambuTagger-Touch", LCD_WIDTH / 2, 32);
-  drawWiFiIcon(LCD_WIDTH - 48, 32);
+  lcd.setTextColor(COL_TEXT, COL_BAR);
+  lcd.drawString("BambuTagger Touch", LCD_WIDTH / 2, 20);
+  drawWiFiIcon(LCD_WIDTH - 36, 21);
 }
 
-#define SUBHEADER_Y 64
-#define SUBHEADER_H 44
+// ── Page title bar (28 px, centered green title, like Console subpages) ──
+#define SUBHEADER_Y UI_TITLE_Y
+#define SUBHEADER_H UI_TITLE_H
 
 static void drawSubHeader(const char* title) {
-  lcd.fillRect(0, SUBHEADER_Y, LCD_WIDTH, SUBHEADER_H, COL_CARD);
-  lcd.setTextColor(COL_TEXT, COL_CARD);
-  lcd.setTextSize(3);
-  lcd.setTextDatum(ML_DATUM);
-  lcd.drawString(title, 10, SUBHEADER_Y + SUBHEADER_H / 2);
+  lcd.fillRect(0, SUBHEADER_Y, LCD_WIDTH, SUBHEADER_H, COL_BAR);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_ACC, COL_BAR);
+  lcd.drawString(title, LCD_WIDTH / 2, SUBHEADER_Y + SUBHEADER_H / 2);
 }
+
 #define BACK_X ((LCD_WIDTH - 200) / 2)
-#define BACK_Y (LCD_HEIGHT - 24 - 56 - 5)
+#define BACK_Y (UI_CONTENT_BOTTOM - 56)
 #define BACK_W 200
 #define BACK_H 56
-static void drawBackBtn() { lcd.setTextSize(2); drawBtn(BACK_X, BACK_Y, BACK_W, BACK_H, COL_SLATE, "Back"); }
-#define LIST_ROW_Y0 136
-#define LIST_ROW_H 56
-#define LIST_BTN_H 50
-#define LIST_BTN_W (LCD_WIDTH - 52)
+static void drawBackBtn() {
+  uiButton(BACK_X, BACK_Y, BACK_W, BACK_H, "Back", UI_BTN_CARD);
+}
+
+// ── List layout (5 rows inside content, compact green scrollbar) ──
+#define LIST_ROW_Y0  102
+#define LIST_ROW_H   54
+#define LIST_BTN_H   48
+#define LIST_BTN_W   748
+#define LIST_X       14
 #define LIST_MAX_VIS 5
 
-#define FOOTER_H 24
+#define FOOTER_Y UI_STATUS_Y
+#define FOOTER_H UI_STATUS_H
 
-#define SB_X    (LCD_WIDTH - 34)
-#define SB_W    30
+#define SB_X    776
+#define SB_W    10
 #define SB_Y    LIST_ROW_Y0
-#define SB_H    (LIST_MAX_VIS * LIST_ROW_H)
+#define SB_H    (LIST_MAX_VIS * LIST_ROW_H)   // 270 -> sbTapScroll sees 5 visible rows
+
 static void drawScrollbar(int scrollPos, int totalRows, int startY = -1, int height = -1) {
   int sy = (startY >= 0) ? startY : SB_Y;
   int sh = (height >= 0) ? height : SB_H;
   int visRows = sh / LIST_ROW_H;
   if (totalRows <= visRows) return;
-  lcd.fillRoundRect(SB_X, sy, SB_W, sh, 3, COL_CARD);
-  int thumbH = max(16, sh * visRows / totalRows);
+  int thumbH = max(20, sh * visRows / totalRows);
   int thumbY = sy + (sh - thumbH) * scrollPos / (totalRows - visRows);
-  lcd.fillRoundRect(SB_X, thumbY, SB_W, thumbH, 3, COL_SLATE);
+  lcd.fillRoundRect(SB_X, sy, SB_W, sh, 5, COL_BAR);
+  lcd.fillRoundRect(SB_X, thumbY, SB_W, thumbH, 5, COL_ACC);
 }
 
 // Handle scrollbar tap: above thumb = scroll up, below thumb = scroll down
 // Returns true if the tap was within the scrollbar area and handled
 static bool sbTapScroll(int ttx, int tty, int totalRows, int& scrollPos, int startY, int height) {
-  if (ttx < SB_X || ttx > SB_X + SB_W) return false;
+  if (ttx < SB_X - 6 || ttx > SB_X + SB_W + 6) return false;
   int visRows = height / LIST_ROW_H;
   if (totalRows <= visRows || tty < startY || tty > startY + height) return false;
-  int thumbH = max(16, height * visRows / totalRows);
+  int thumbH = max(20, height * visRows / totalRows);
   int thumbY = startY + (height - thumbH) * scrollPos / (totalRows - visRows);
   if (tty < thumbY) {
     scrollPos = max(0, scrollPos - (visRows - 1));
@@ -2395,59 +2489,138 @@ static bool sbTapScroll(int ttx, int tty, int totalRows, int& scrollPos, int sta
   return true;
 }
 
-#define FOOTER_Y (LCD_HEIGHT - FOOTER_H)
+// ── Status strip (26 px) + bottom navigation (48 px) ─────────
+static void drawNavIcon(int idx, int cx, int cy, uint16_t color, uint16_t bg) {
+  if (idx == 0) {
+    // House / Menu
+    lcd.fillTriangle(cx - 10, cy + 1, cx, cy - 8, cx + 10, cy + 1, color);
+    lcd.fillRect(cx - 7, cy, 14, 8, color);
+    lcd.fillRect(cx - 2, cy + 3, 4, 5, bg);
+  } else if (idx == 1) {
+    // Tag / Write
+    lcd.fillRoundRect(cx - 10, cy - 6, 20, 12, 4, color);
+    lcd.fillCircle(cx - 5, cy, 2, bg);
+    lcd.fillRect(cx + 1, cy - 2, 6, 2, bg);
+    lcd.fillRect(cx + 1, cy + 2, 4, 2, bg);
+  } else {
+    // Info / System
+    lcd.fillCircle(cx, cy, 9, color);
+    lcd.setFont(&fonts::FreeSansBold9pt7b);
+    lcd.setTextDatum(MC_DATUM);
+    lcd.setTextColor(bg, color);
+    lcd.drawString("i", cx, cy);
+  }
+}
+
+static void drawBottomNav() {
+  lcd.fillRect(0, UI_NAV_Y, LCD_WIDTH, UI_NAV_H, COL_BAR);
+  static const char* labels[3] = { "Menu", "Write", "System" };
+  int tabW = LCD_WIDTH / 3;
+  for (int i = 0; i < 3; i++) {
+    int x = i * tabW;
+    int w = (i == 2) ? (LCD_WIDTH - x) : tabW;
+    bool active = (g_navTab == i);
+    uint16_t bg = active ? COL_BG : COL_BAR;
+    if (active) lcd.fillRect(x, UI_NAV_Y, w, UI_NAV_H, COL_BG);
+    uint16_t c = active ? COL_ACC : COL_DIM;
+    drawNavIcon(i, x + w / 2, UI_NAV_Y + 16, c, bg);
+    lcd.setFont(&fonts::FreeSansBold9pt7b);
+    lcd.setTextDatum(MC_DATUM);
+    lcd.setTextColor(c, bg);
+    lcd.drawString(labels[i], x + w / 2, UI_NAV_Y + 37);
+  }
+}
+
 static void drawFooter() {
-  lcd.fillRect(0, FOOTER_Y, LCD_WIDTH, FOOTER_H, COL_SIDEBAR);
-  lcd.setTextColor(COL_SUBTEXT, COL_SIDEBAR); lcd.setTextSize(2);
+  lcd.fillRect(0, UI_STATUS_Y, LCD_WIDTH, UI_STATUS_H, COL_BAR);
+  lcd.fillRect(0, UI_STATUS_Y, LCD_WIDTH, 1, COL_BORDER);
+  lcd.fillRect(0, UI_STATUS_Y + UI_STATUS_H - 1, LCD_WIDTH, 1, COL_BORDER);
+  lcd.fillCircle(14, UI_STATUS_Y + 13, 4, g_statusTone);
+  lcd.setFont(&fonts::FreeSans9pt7b);
   lcd.setTextDatum(MC_DATUM);
-  lcd.drawString("(c) 2026 BambuTagger", LCD_WIDTH / 2, FOOTER_Y + FOOTER_H / 2);
-  lcd.setTextDatum(TL_DATUM);
-  lcd.setCursor(LCD_WIDTH - 75, FOOTER_Y + 4);
-  lcd.print("v" FIRMWARE_VERSION);
+  lcd.setTextColor(g_statusTone, COL_BAR);
+  lcd.drawString(g_statusText, LCD_WIDTH / 2, UI_STATUS_Y + 13);
+  drawBottomNav();
+}
+
+static bool uiHandleNavTap(int tx, int ty) {
+  if (ty < UI_NAV_Y) return false;
+  int tab = tx / (LCD_WIDTH / 3);
+  if (tab < 0) tab = 0;
+  if (tab > 2) tab = 2;
+  if (tab == 0) enterMainMenu();
+  else if (tab == 1) enterWriteTag();
+  else enterWifiInfo();
+  return true;
+}
+
+// ── Message / progress screens ────────────────────────────────
+static void uiDrawMessageCard(const char* body) {
+  if (!body) return;
+  int total = 0;
+  for (const char* p = body; ; ) {
+    const char* nl = strchr(p, '\n');
+    int len = nl ? (int)(nl - p) : (int)strlen(p);
+    bool nonEmpty = false;
+    for (int i = 0; i < len; i++) if (p[i] != ' ' && p[i] != '\r') { nonEmpty = true; break; }
+    if (nonEmpty) total++;
+    if (!nl) break;
+    p = nl + 1;
+  }
+  if (total == 0) return;
+  uiDrawCard(80, 110, 640, 220, 12);
+  bool big = (total <= 3);
+  const lgfx::IFont* font = big ? (const lgfx::IFont*)&fonts::FreeSansBold12pt7b
+                                : (const lgfx::IFont*)&fonts::FreeSans9pt7b;
+  int lh = big ? 34 : 24;
+  int y = 220 - (total * lh) / 2 + lh / 2;
+  lcd.setFont(font);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_TEXT, COL_BAR);
+  char buf[96];
+  const char* p = body;
+  while (*p) {
+    const char* nl = strchr(p, '\n');
+    int len = nl ? min((int)(nl - p), 95) : min((int)strlen(p), 95);
+    while (len > 0 && p[len - 1] == '\r') len--;
+    bool nonEmpty = false;
+    for (int i = 0; i < len; i++) if (p[i] != ' ') { nonEmpty = true; break; }
+    if (nonEmpty) {
+      memcpy(buf, p, len);
+      buf[len] = '\0';
+      lcd.drawString(buf, LCD_WIDTH / 2, y);
+      y += lh;
+    }
+    if (!nl) break;
+    p = nl + 1;
+  }
 }
 
 void showStatus(const char* msg) {
   lcd.fillScreen(COL_BG);
   drawStatusBar();
-  // Extract first line as subheader
   const char* nl = strchr(msg, '\n');
-  int titleLen = nl ? min((int)(nl - msg), 31) : (int)strlen(msg);
-  char title[32];
-  if (titleLen) { strncpy(title, msg, titleLen); title[titleLen] = '\0'; }
-  else title[0] = '\0';
-  if (title[0]) drawSubHeader(title);
-
-  // Remaining lines
-  lcd.setTextColor(COL_TEXT, COL_BG);
-  lcd.setTextSize(3); lcd.setTextWrap(true);
-  int bodyLines = 0;
-  for (const char* p = msg; *p; p++) if (*p == '\n') bodyLines++;
-  if (nl) bodyLines--;
-  int blockH = bodyLines * 36;
-  int y0 = SUBHEADER_Y + SUBHEADER_H + (BACK_Y - SUBHEADER_Y - SUBHEADER_H - blockH) / 2;
-  int y = y0; const char* p = nl ? nl + 1 : msg + strlen(msg); char buf[128];
-  while (*p) {
-    const char* nl2 = strchr(p, '\n');
-    int len = nl2 ? min((int)(nl2 - p), 127) : (int)strlen(p);
-    if (len) { strncpy(buf, p, len); buf[len] = '\0'; lcd.setTextDatum(MC_DATUM); lcd.drawString(buf, LCD_WIDTH / 2, y + 18); y += 36; }
-    p = nl2 ? nl2 + 1 : p + len;
-  }
+  char title[40];
+  int titleLen = nl ? min((int)(nl - msg), 39) : min((int)strlen(msg), 39);
+  if (titleLen < 0) titleLen = 0;
+  memcpy(title, msg, titleLen);
+  title[titleLen] = '\0';
+  if (!title[0]) strcpy(title, "Status");
+  drawSubHeader(title);
+  if (nl) uiDrawMessageCard(nl + 1);
+  uiSetStatus(title, WiFi.status() == WL_CONNECTED ? COL_ACC : COL_AMBER);
   drawFooter(); lcd.display();
 }
 
 void showStatus2(const char* l1, const char* l2) {
   lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader(l1);
-  lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(3);
-  int y0 = SUBHEADER_Y + SUBHEADER_H + (BACK_Y - SUBHEADER_Y - SUBHEADER_H - 36) / 2;
-  lcd.setTextDatum(MC_DATUM);
-  lcd.drawString(l2, LCD_WIDTH / 2, y0 + 18);
+  drawStatusBar();
+  drawSubHeader(l1);
+  uiDrawMessageCard(l2);
+  uiSetStatus(l1, WiFi.status() == WL_CONNECTED ? COL_ACC : COL_AMBER);
   drawFooter(); lcd.display();
 }
 
-// ──────────────────────────────────────────────────────────────
-//  WS2812B LED helpers
-// ──────────────────────────────────────────────────────────────
 
 static void ledSet(uint8_t r, uint8_t g, uint8_t b) {
   (void)r; (void)g; (void)b;
@@ -2476,24 +2649,46 @@ static bool ledScanPulse() {
 // ──────────────────────────────────────────────────────────────
 #define MENU_COLS 2
 #define MENU_ROWS 4
-#define BTN_W 360
-#define BTN_H 76
-#define BTN_GAP_X 24
+#define BTN_W 377
+#define BTN_H 70
+#define BTN_GAP_X 14
 #define BTN_GAP_Y 8
-#define MENU_X0 24
-#define MENU_Y0 118
+#define MENU_X0 16
+#define MENU_Y0 88
 
 void drawMenu() {
+  uiDefaultStatus();
+  g_navTab = 0;
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader("Menu");
-  lcd.setTextSize(3);
+  static const char* subtitles[MENU_COUNT] = {
+    "Scan a filament tag", "Copy a tag to a magic card",
+    "Write dumps or NTAG tags", "Browse GitHub dump library",
+    "bambuman.ee community catalog", "Gen2 / Gen4 card tools",
+    "WiFi, memory & device info", "Firmware update"
+  };
   for (int i = 0; i < MENU_COUNT; i++) {
     int col = i / MENU_ROWS;
     int row = i % MENU_ROWS;
     int x = MENU_X0 + col * (BTN_W + BTN_GAP_X);
     int y = MENU_Y0 + row * (BTN_H + BTN_GAP_Y);
-    uint16_t bg = COL_CARD;
-    drawBtn(x, y, BTN_W, BTN_H, bg, MENU_ITEMS[i]);
+    bool accent = (i == 2);  // "Write Tag" highlighted as primary action
+    uint16_t bg = accent ? COL_ACC_BG : COL_BAR;
+    uint16_t border = accent ? COL_ACC : COL_BORDER;
+    lcd.fillRoundRect(x, y, BTN_W, BTN_H, 8, bg);
+    lcd.drawRoundRect(x, y, BTN_W, BTN_H, 8, border);
+    lcd.fillRoundRect(x + 10, y + 16, 4, BTN_H - 32, 2, accent ? COL_ACC : COL_BORDER);
+    lcd.setFont(&fonts::FreeSansBold12pt7b);
+    lcd.setTextDatum(ML_DATUM);
+    lcd.setTextColor(COL_TEXT, bg);
+    lcd.drawString(MENU_ITEMS[i], x + 24, y + 24);
+    lcd.setFont(&fonts::FreeSans9pt7b);
+    lcd.setTextColor(COL_MUTED, bg);
+    lcd.drawString(subtitles[i], x + 24, y + 48);
+    lcd.setFont(&fonts::FreeSansBold12pt7b);
+    lcd.setTextDatum(MR_DATUM);
+    lcd.setTextColor(accent ? COL_ACC : COL_DIM, bg);
+    lcd.drawString(">", x + BTN_W - 16, y + BTN_H / 2);
   }
   drawFooter(); lcd.display();
 }
@@ -3131,19 +3326,33 @@ struct OtaRelease {
 
 // Draw a progress bar on the touchscreen (pct 0-100)
 void drawProgressBar(int pct, const char* phase, const char* label) {
+  if (pct < 0) pct = 0;
+  if (pct > 100) pct = 100;
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader(phase);
-  lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(3);
-  lcd.setCursor(10, 125); lcd.print(label);
-  int barW = LCD_WIDTH - 40, barH = 40, barX = 20, barY = 200;
-  lcd.fillRoundRect(barX, barY, barW, barH, 4, COL_CARD);
-  lcd.drawRoundRect(barX, barY, barW, barH, 4, COL_SLATE);
-  int fill = (int)((long)pct * (barW - 4) / 100);
-  if (fill > 0) lcd.fillRoundRect(barX + 2, barY + 2, fill, barH - 4, 3, COL_ACC);
-  char pctStr[16]; snprintf(pctStr, sizeof(pctStr), "%d%%", pct);
-  lcd.setTextColor(COL_TEXT, COL_BG);
-  lcd.setCursor(LCD_WIDTH / 2 - 20, barY + barH + 15);
-  lcd.print(pctStr);
+  uiDrawCard(80, 120, 640, 190, 12);
+  char lab[72];
+  strncpy(lab, label ? label : "", sizeof(lab) - 1);
+  lab[sizeof(lab) - 1] = '\0';
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_TEXT, COL_BAR);
+  lcd.drawString(lab, LCD_WIDTH / 2, 158);
+  int barX = 110, barY = 196, barW = 580, barH = 18;
+  lcd.fillRoundRect(barX, barY, barW, barH, 9, COL_BORDER);
+  int fill = (int)((long)pct * barW / 100);
+  if (fill > 0) {
+    if (fill < barH) fill = barH;
+    lcd.fillRoundRect(barX, barY, fill, barH, 9, COL_ACC);
+  }
+  char pctStr[16];
+  snprintf(pctStr, sizeof(pctStr), "%d%%", pct);
+  lcd.setFont(&fonts::FreeSansBold18pt7b);
+  lcd.setTextColor(COL_ACC, COL_BAR);
+  lcd.drawString(pctStr, LCD_WIDTH / 2, 262);
+  char st[48];
+  snprintf(st, sizeof(st), "%s · %d%%", phase ? phase : "", pct);
+  uiSetStatus(st, COL_ACC);
   drawFooter(); lcd.display();
 }
 
@@ -3430,30 +3639,28 @@ void setup() {
     } else {
       DBGLN("touch cal: run calibration...");
       lcd.fillScreen(COL_BG);
+      lcd.setFont(&fonts::FreeSansBold12pt7b);
       lcd.setTextColor(COL_TEXT, COL_BG);
       lcd.setTextDatum(MC_DATUM);
-      lcd.setTextSize(2);
       lcd.drawString("Tap each target to calibrate touch", LCD_WIDTH / 2, LCD_HEIGHT / 2);
       delay(1500);
-      lcd.calibrateTouch(calParams, COL_RED, COL_BG, 10);
+      lcd.calibrateTouch(calParams, COL_ACC, COL_BG, 10);
       touchCalSave(calParams);
       DBGLN("touch cal saved");
     }
   }
 
-  // ── Pre‑compose logo (replace trans_key with COL_SIDEBAR) ─
-  // The RGB panel requires swap565_t byte order; our data is rgb565_t.
-  // Byte‑swap each pixel so the framebuffer gets the correct byte layout.
-  logoBuffer = (uint16_t*)heap_caps_malloc(LOGO_W * LOGO_H * 2, MALLOC_CAP_DMA);
-  if (logoBuffer) {
-    for (int i = 0; i < LOGO_W * LOGO_H; i++) {
-      uint16_t p = logoBitmap[i];
-      uint16_t raw = (p == LOGO_TRANS_KEY) ? COL_SIDEBAR : p;
-      logoBuffer[i] = __builtin_bswap16(raw);
+  // ── Pre‑compose the header wordmark ─────────────────────
+  // The RGB panel requires swap565_t byte order; the generated header
+  // stores rgb565_t pixels already blended onto the #2D2D2D header bar.
+  wordmarkBuffer = (uint16_t*)heap_caps_malloc(WORDMARK_W * WORDMARK_H * 2, MALLOC_CAP_DMA);
+  if (wordmarkBuffer) {
+    for (int i = 0; i < WORDMARK_W * WORDMARK_H; i++) {
+      wordmarkBuffer[i] = __builtin_bswap16(logoWordmarkBitmap[i]);
     }
-    DBGF("logoBuffer: %u bytes\n", LOGO_W * LOGO_H * 2);
+    DBGF("wordmarkBuffer: %u bytes\n", WORDMARK_W * WORDMARK_H * 2);
   } else {
-    DBGLN("logoBuffer: FAIL");
+    DBGLN("wordmarkBuffer: FAIL");
   }
 
   // ── SPI / RC522 (JC8048W550 HSPI bus) ──────────────────
@@ -3521,7 +3728,8 @@ static void handleTouch() {
       fingerUpMs = millis();
       consumed = true;
       int ttx = touchStartX, tty = touchStartY;
-      if (tty < 64 && appState != S_MAIN_MENU) { enterMainMenu(); touchStartX = -1; return; }
+      if (uiHandleNavTap(ttx, tty)) { touchStartX = -1; return; }
+      if (tty < UI_HEADER_H && appState != S_MAIN_MENU) { enterMainMenu(); touchStartX = -1; return; }
       switch (appState) {
         case S_MAIN_MENU: {
           int col = (ttx - MENU_X0) / (BTN_W + BTN_GAP_X);
@@ -3554,15 +3762,15 @@ static void handleTouch() {
         case S_DUMP_SELECT: {
           if (sbTapScroll(ttx, tty, fatTotalRows(), fatScroll, SB_Y, SB_H)) { drawFatBrowser(); break; }
           if (fatCount == 0 && fatDepth > 0) {
-    int delY = LIST_ROW_Y0 + LIST_ROW_H;
-            if (ttx >= 8 && ttx <= 8 + LIST_BTN_W && tty >= delY && tty <= delY + LIST_BTN_H)
+            int delY = LIST_ROW_Y0 + LIST_ROW_H;
+            if (ttx >= LIST_X && ttx <= LIST_X + LIST_BTN_W && tty >= delY && tty <= delY + LIST_BTN_H)
               { fatDeleteCurrent(); break; }
           }
           int total = fatTotalRows();
           int scroll = fatScroll;
           for (int i = 0; i < LIST_MAX_VIS && (scroll + i) < total; i++) {
             int by = LIST_ROW_Y0 + i * LIST_ROW_H;
-            if (ttx >= 8 && ttx <= 8 + LIST_BTN_W && tty >= by && tty <= by + LIST_BTN_H) {
+            if (ttx >= LIST_X && ttx <= LIST_X + LIST_BTN_W && tty >= by && tty <= by + LIST_BTN_H) {
               int rowIdx = scroll + i;
               if (rowIdx < total) { fatSel = rowIdx; processFatBrowserTap(); }
               break;
@@ -3571,17 +3779,21 @@ static void handleTouch() {
           break;
         }
         case S_WIFI_INFO:
-          // Delete All Tags button: x=200,w=400, y=360,h=56
-          if (ttx >= 200 && ttx <= 600 && tty >= 360 && tty <= 416) {
+          if (ttx >= SYS_DEL_BTN_X && ttx <= SYS_DEL_BTN_X + SYS_DEL_BTN_W &&
+              tty >= SYS_DEL_BTN_Y && tty <= SYS_DEL_BTN_Y + SYS_DEL_BTN_H) {
             lcd.fillScreen(COL_BG);
             drawStatusBar(); drawSubHeader("System");
-            lcd.setTextColor(COL_TEXT, COL_BG); lcd.setTextSize(3);
+            uiDrawCard(120, 96, 560, 282, 12);
+            lcd.setFont(&fonts::FreeSansBold18pt7b);
             lcd.setTextDatum(MC_DATUM);
-            lcd.drawString("Delete ALL tags?", LCD_WIDTH / 2, 160);
-            lcd.drawString("This cannot be undone!", LCD_WIDTH / 2, 200);
-            lcd.setTextSize(2);
-            drawBtn(200, 280, 400, 56, COL_RED, "Yes, delete all");
-            drawBtn(200, 350, 400, 56, COL_CARD, "Cancel");
+            lcd.setTextColor(COL_RED_SOFT, COL_BAR);
+            lcd.drawString("Delete all tags?", LCD_WIDTH / 2, 142);
+            lcd.setFont(&fonts::FreeSans9pt7b);
+            lcd.setTextColor(COL_MUTED, COL_BAR);
+            lcd.drawString("This cannot be undone!", LCD_WIDTH / 2, 178);
+            uiButton(SYS_CFM_DEL_X, SYS_CFM_DEL_Y, SYS_CFM_DEL_W, SYS_CFM_DEL_H, "Yes, delete all", UI_BTN_DANGER);
+            uiButton(SYS_CFM_CAN_X, SYS_CFM_CAN_Y, SYS_CFM_CAN_W, SYS_CFM_CAN_H, "Cancel", UI_BTN_CARD);
+            uiSetStatus("Delete confirmation", COL_AMBER);
             drawFooter(); lcd.display();
             // Wait for confirmation
             unsigned long dd = millis() + 10000;
@@ -3590,11 +3802,13 @@ static void handleTouch() {
               int tx2, ty2;
               if (touchGet(&tx2, &ty2)) {
                 while (touchGet(&tx2, &ty2)) { delay(10); }
-                if (tx2 >= 200 && tx2 <= 600 && ty2 >= 280 && ty2 <= 336) {
+                if (tx2 >= SYS_CFM_DEL_X && tx2 <= SYS_CFM_DEL_X + SYS_CFM_DEL_W &&
+                    ty2 >= SYS_CFM_DEL_Y && ty2 <= SYS_CFM_DEL_Y + SYS_CFM_DEL_H) {
                   confirmed = true; break;
                 }
-                if (tx2 >= 200 && tx2 <= 600 && ty2 >= 350 && ty2 <= 406) break;
-                if (ty2 < 64) break;  // header tap cancels
+                if (tx2 >= SYS_CFM_CAN_X && tx2 <= SYS_CFM_CAN_X + SYS_CFM_CAN_W &&
+                    ty2 >= SYS_CFM_CAN_Y && ty2 <= SYS_CFM_CAN_Y + SYS_CFM_CAN_H) break;
+                if (ty2 < UI_HEADER_H) break;  // header tap cancels
               }
               delay(20);
             }
@@ -3617,7 +3831,7 @@ static void handleTouch() {
             int idx = ghScroll + i;
             if (idx >= totalRows) break;
             int by = LIST_ROW_Y0 + i * LIST_ROW_H;
-            if (ttx >= 8 && ttx <= 8 + LIST_BTN_W && tty >= by && tty <= by + LIST_BTN_H)
+            if (ttx >= LIST_X && ttx <= LIST_X + LIST_BTN_W && tty >= by && tty <= by + LIST_BTN_H)
               { ghSel = idx; processGhBrowseTap(); break; }
           }
           break;
@@ -3625,23 +3839,21 @@ static void handleTouch() {
         case S_BM_CAT_BROWSE: {
           // Sync buttons at level 0
           if (bmCatLevel == 0) {
-            int btnY = 140;
-            if (tty >= btnY && tty <= btnY + 46) {
-              if (ttx >= 8 && ttx <= 392) { bmOledSyncCatalogQuick(); break; }
-              if (ttx >= 400 && ttx <= 784) { bmOledSyncCatalog(); break; }
+            if (tty >= BM0_SYNC_Y && tty <= BM0_SYNC_Y + BM0_SYNC_H) {
+              if (ttx >= BM0_SYNC_XL && ttx <= BM0_SYNC_XL + BM0_SYNC_W) { bmOledSyncCatalogQuick(); break; }
+              if (ttx >= BM0_SYNC_XR && ttx <= BM0_SYNC_XR + BM0_SYNC_W) { bmOledSyncCatalog(); break; }
             }
           }
           int backExtra = (bmCatLevel > 0) ? 1 : 0;
           int totalRows = bmCatCount + backExtra;
-          int listY0 = (bmCatLevel == 0) ? 196 : LIST_ROW_Y0;
-          int visRows = LIST_MAX_VIS;
-          if (bmCatLevel == 0) visRows = min(LIST_MAX_VIS, (FOOTER_Y - listY0) / LIST_ROW_H);
+          int listY0 = bmCatListY0(bmCatLevel);
+          int visRows = bmCatVisRows(bmCatLevel);
           if (sbTapScroll(ttx, tty, totalRows, bmCatScroll, listY0, visRows * LIST_ROW_H)) break;
           for (int i = 0; i < visRows; i++) {
             int idx = bmCatScroll + i;
             if (idx >= totalRows) break;
             int by = listY0 + i * LIST_ROW_H;
-            if (ttx >= 8 && ttx <= 8 + LIST_BTN_W && tty >= by && tty <= by + LIST_BTN_H)
+            if (ttx >= LIST_X && ttx <= LIST_X + LIST_BTN_W && tty >= by && tty <= by + LIST_BTN_H)
               { bmCatSel = idx; processBmCatBrowseTap(); break; }
           }
           break;
@@ -3681,9 +3893,8 @@ static void handleTouch() {
     } else if (appState == S_BM_CAT_BROWSE) {
       int backExtra = (bmCatLevel > 0) ? 1 : 0;
       int totalRows = bmCatCount + backExtra;
-      int listY0 = (bmCatLevel == 0) ? 196 : LIST_ROW_Y0;
-      int vr = LIST_MAX_VIS;
-      if (bmCatLevel == 0) vr = min(LIST_MAX_VIS, (FOOTER_Y - listY0) / LIST_ROW_H);
+      int listY0 = bmCatListY0(bmCatLevel);
+      int vr = bmCatVisRows(bmCatLevel);
       if (sbTapScroll(tx, ty, totalRows, bmCatScroll, listY0, vr * LIST_ROW_H)) { drawBmCatBrowser(); dragOccurred = true; return; }
     }
   }
