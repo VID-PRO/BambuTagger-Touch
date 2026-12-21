@@ -20,7 +20,7 @@
 
 // ── WiFi Access Point (fallback when no WiFi configured) ──────
 #define AP_SSID "BambuTagger-Touch"
-#define HOSTNAME "BambuTagger-Touch"
+#define HOSTNAME "bambutagger-touch"   // mDNS: http://bambutagger-touch.local/
 #define AP_PASS "987654321"
 
 // ── OTA / Firmware updates ────────────────────────────────────

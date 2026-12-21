@@ -121,6 +121,7 @@ LGFX lcd;
 #define DBGF(...)
 #endif
 #include <WiFi.h>
+#include <ESPmDNS.h>
 #include <WebServer.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
@@ -2837,6 +2838,16 @@ void ghAddHeaders(HTTPClient& http) {
     http.addHeader("Authorization", "Bearer " + ghToken);
 }
 
+void startMDNS() {
+  MDNS.end();
+  if (MDNS.begin(HOSTNAME)) {
+    MDNS.addService("http", "tcp", 80);
+    Serial.printf("[mDNS] http://%s.local/\n", HOSTNAME);
+  } else {
+    DBGLN("[mDNS] start failed");
+  }
+}
+
 bool wifiConnect() {
   DBGF("[WiFi]  Connecting to SSID: %s ...\n", wifiSSID.c_str());
   if (wifiSSID.isEmpty()) return false;
@@ -2846,6 +2857,7 @@ bool wifiConnect() {
   WiFi.begin(wifiSSID.c_str(), wifiPass.c_str());
   for (int i = 0; i < 24 && WiFi.status() != WL_CONNECTED; i++)
     delay(500);
+  if (WiFi.status() == WL_CONNECTED) startMDNS();
   return WiFi.status() == WL_CONNECTED;
 }
 
@@ -2854,6 +2866,7 @@ void wifiStartAP() {
   WiFi.mode(WIFI_AP);
   WiFi.softAPsetHostname(HOSTNAME);
   WiFi.softAP(AP_SSID, AP_PASS);
+  startMDNS();
   apMode = true;
   showStatus2("AP: " AP_SSID, "http://192.168.4.1");
   delay(1500);
