@@ -77,6 +77,7 @@ void drawFatBrowser() {
   drawFooter(); lcdUpdate();
 }
 void apiWriteTag() {
+  DisplayPauseGuard _dpg;
   DBGLN("[HTTP]  POST /api/writetag");
   DynamicJsonDocument req(256);
   deserializeJson(req, httpServer.arg("plain"));
@@ -128,6 +129,7 @@ static String fatLastSeg(const char* fp) {
   return (sl >= 0) ? s.substring(sl + 1) : s;
 }
 void fatLoadDir(const String& path) {
+  DisplayPauseGuard _dpg;
   fatCount = 0;
   fatSel = (fatDepth > 0) ? 0 : 0;  // 0 always; <BACK is virtual row 0
   fatScroll = 0;
@@ -267,6 +269,7 @@ void enterFatBrowser() {
   drawFatBrowser();
 }
 static void countDumpFiles(const String& path, int& count) {
+  DisplayPauseGuard _dpg;
   File dir = FFat.open(path);
   if (!dir || !dir.isDirectory()) return;
   File f = dir.openNextFile();
@@ -743,7 +746,8 @@ static void fatDeleteCurrent() {
     int tx, ty;
     if (touchGet(&tx, &ty)) {
       while (touchGet(&tx, &ty)) { delay(10); httpServer.handleClient(); }
-      bool ok = FFat.remove(fatCurPath.c_str());
+      bool ok;
+      { DisplayPauseGuard _dpg; ok = FFat.remove(fatCurPath.c_str()); }
       if (ok) {
         fatDepth--; fatCurPath = fatDirStack[fatDepth];
         fatLoadDir(fatCurPath); drawFatBrowser();
@@ -777,12 +781,17 @@ static void processFatBrowserTap() {
   String fullPath = (fatCurPath == "/") ? String("/") + fatEntries[ei].name
                                         : fatCurPath + "/" + fatEntries[ei].name;
   strncpy(selectedDumpPath, fullPath.c_str(), sizeof(selectedDumpPath) - 1);
-  File f = FFat.open(fullPath, FILE_READ);
-  if (!f || f.size() != DUMP_SIZE) {
+  bool badFile = false;
+  {
+    DisplayPauseGuard _dpg;
+    File f = FFat.open(fullPath, FILE_READ);
+    if (!f || f.size() != DUMP_SIZE) badFile = true;
+    else { f.read(dumpBuf, DUMP_SIZE); f.close(); }
+  }
+  if (badFile) {
     showStatus("Browser\nBad tag file!");
     appState = S_WIFI_INFO; return;
   }
-  f.read(dumpBuf, DUMP_SIZE); f.close();
   TagInfo preview; flatToTag(dumpBuf, &preview);
   char msg[128];
   snprintf(msg, sizeof(msg), "Write tag:%s\n%s\n#%0lX%0lX%0lX\n\nPlace blank card",

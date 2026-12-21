@@ -82,6 +82,7 @@ String buildBmFilePath(const String& m, const String& t, const String& c, const 
   return "/" + m + "/" + t + "/" + c + "/" + uid + ".bin";
 }
 bool bmLookupCatalog(const String& uid, String& outMat, String& outType, String& outCol) {
+  DisplayPauseGuard _dpg;
   if (!FFat.exists("/BM/catalog.json")) return false;
   File f = FFat.open("/BM/catalog.json", "r");
   if (!f) return false;
@@ -116,6 +117,7 @@ bool bmLookupCatalog(const String& uid, String& outMat, String& outType, String&
   return found;
 }
 void bmIndexAdd(const String& path) {
+  DisplayPauseGuard _dpg;
   if (!FFat.exists("/BM")) FFat.mkdir("/BM");
   // Check for duplicate
   File fr = FFat.open("/BM/index.txt", "r");
@@ -137,6 +139,7 @@ void bmIndexAdd(const String& path) {
   }
 }
 void apiBmList() {
+  DisplayPauseGuard _dpg;
   if (!FFat.exists("/BM/index.txt")) {
     httpServer.send(200, "application/json", "[]");
     return;
@@ -273,15 +276,18 @@ void apiBmSync() {
   }
 
   // Ensure fresh catalog
-  if (!FFat.exists("/BM")) FFat.mkdir("/BM");
-  FFat.remove("/BM/catalog.json");
-
-  File catF = FFat.open("/BM/catalog.json", "w");
+  File catF;
+  {
+    DisplayPauseGuard _dpg;
+    if (!FFat.exists("/BM")) FFat.mkdir("/BM");
+    FFat.remove("/BM/catalog.json");
+    catF = FFat.open("/BM/catalog.json", "w");
+  }
   if (!catF) {
     httpServer.send(503, "application/json", "{\"error\":\"Cannot write catalog\"}");
     return;
   }
-  catF.print("[");
+  { DisplayPauseGuard _dpg; catF.print("["); }
 
   int count = 0;
   bool firstCat = true;
@@ -294,7 +300,8 @@ void apiBmSync() {
   hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
   int code = hc.GET();
   if (code != 200) {
-    catF.print("]"); catF.close(); hc.end();
+    { DisplayPauseGuard _dpg; catF.print("]"); catF.close(); }
+    hc.end();
     bmProgressScreen("Syncing...", ("HTTP " + String(code)).c_str());
     httpServer.send(503, "application/json", "{\"error\":\"HTTP " + String(code) + "\"}");
     delay(3000);
@@ -335,6 +342,8 @@ void apiBmSync() {
       yield();
     }
 
+    {
+    DisplayPauseGuard _dpg;
     if (!path.endsWith("/data.bin")) {
       bmSkipBytes(stream, compSize);
       continue;
@@ -397,12 +406,11 @@ void apiBmSync() {
     } else {
       bmSkipBytes(stream, compSize);
     }
+    }
     if (count % 50 == 0) yield();
   }
 
-  catF.print("]");
-  catF.flush();
-  catF.close();
+  { DisplayPauseGuard _dpg; catF.print("]"); catF.flush(); catF.close(); }
   hc.end();
   DBGF("[BM] Catalog: %d files\n", count);
   bmCacheInvalidate();
@@ -415,6 +423,7 @@ void apiBmSync() {
   httpServer.send(200, "application/json", resp);
 }
 void apiBmCatalog() {
+  DisplayPauseGuard _dpg;
   if (!FFat.exists("/BM/catalog.json")) {
     httpServer.send(404, "application/json", "{\"error\":\"Not synced yet\"}");
     return;
@@ -428,6 +437,7 @@ void apiBmCatalog() {
   f.close();
 }
 void apiBmFetch() {
+  DisplayPauseGuard _dpg;
   String uid = httpServer.arg("uid");
   uid.trim();
   uid.toUpperCase();
@@ -511,8 +521,8 @@ void apiBmFetch() {
     return;
   }
 
-  int written = http.writeToStream(&f);
-  f.close();
+  int written;
+  { DisplayPauseGuard _dpg; written = http.writeToStream(&f); f.close(); }
   http.end();
 
   if (written != DUMP_SIZE) {
@@ -546,7 +556,9 @@ void enterBmCatBrowse(int level) {
   }
 
   bmCatCount = 0;
-  if (FFat.exists("/BM/catalog.json")) {
+  bool haveCatalog = false;
+  { DisplayPauseGuard _dpg; haveCatalog = FFat.exists("/BM/catalog.json"); }
+  if (haveCatalog) {
     showStatus2("BambuMan Library", "Loading");
     ledScanPulse();
     if (!bmCatLoadLevel() && level > 0) {
@@ -560,6 +572,7 @@ void enterBmCatBrowse(int level) {
   drawBmCatBrowser();
 }
 bool bmCacheBuild() {
+  DisplayPauseGuard _dpg;
   if (bmCacheValid) return true;
   bmCL0n = 0; bmCL1n = 0; bmCL2n = 0;
 
@@ -640,6 +653,7 @@ bmBuildDone:
   return true;
 }
 bool bmCatLoadLevel() {
+  DisplayPauseGuard _dpg;
   bmCatCount = 0;
 
   // ── Levels 0–2: cache path ────────────────────────────────
@@ -862,9 +876,13 @@ void bmOledSyncCatalogQuick() {
   bmProgressScreen("3/3 Writing...");
   ledSet(255, 200, 0);
 
-  if (!FFat.exists("/BM")) FFat.mkdir("/BM");
-  FFat.remove("/BM/catalog.json");
-  File outF = FFat.open("/BM/catalog.json", "w");
+  File outF;
+  {
+    DisplayPauseGuard _dpg;
+    if (!FFat.exists("/BM")) FFat.mkdir("/BM");
+    FFat.remove("/BM/catalog.json");
+    outF = FFat.open("/BM/catalog.json", "w");
+  }
   if (!outF) {
     showStatus2("BambuMan Sync", "FAT write fail");
     delay(3000);
@@ -882,7 +900,7 @@ void bmOledSyncCatalogQuick() {
     hc.setTimeout(90000);
     int code = hc.GET();
     if (code != 200 && code != 206) {
-      outF.close(); hc.end();
+      { DisplayPauseGuard _dpg; outF.close(); } hc.end();
       showStatus2("BambuMan Sync", ("CD err " + String(code)).c_str());
       delay(3000);
       enterBmCatBrowse(0);
@@ -892,7 +910,7 @@ void bmOledSyncCatalogQuick() {
     uint8_t hdr[46], fname[280];
     bool first = true;
     long remaining = cd_size;
-    outF.print("[");
+    { DisplayPauseGuard _dpg; outF.print("["); }
 
     while (remaining >= 46) {
       if (!bmReadExact(stream, hdr, 46)) break;
@@ -926,15 +944,18 @@ void bmOledSyncCatalogQuick() {
       mat.replace("\"", "\\"); typ.replace("\"", "\\");
       col.replace("\"", "\\"); uid.replace("\"", "\\");
 
-      if (!first) outF.print(","); first = false;
-      outF.print("{\"u\":\""); outF.print(uid);
-      outF.print("\",\"m\":\""); outF.print(mat);
-      outF.print("\",\"t\":\""); outF.print(typ);
-      outF.print("\",\"c\":\""); outF.print(col);
-      outF.print("\"}"); count++;
+      {
+        DisplayPauseGuard _dpg;
+        if (!first) outF.print(","); first = false;
+        outF.print("{\"u\":\""); outF.print(uid);
+        outF.print("\",\"m\":\""); outF.print(mat);
+        outF.print("\",\"t\":\""); outF.print(typ);
+        outF.print("\",\"c\":\""); outF.print(col);
+        outF.print("\"}"); count++;
+      }
       yield();
     }
-    outF.print("]"); outF.close();
+    { DisplayPauseGuard _dpg; outF.print("]"); outF.close(); }
     hc.end();
   }
 
@@ -994,18 +1015,22 @@ void bmOledSyncCatalog() {
   ledSet(255, 200, 0);
 
   // Ensure fresh catalog
-  if (!FFat.exists("/BM")) FFat.mkdir("/BM");
-  FFat.remove("/BM/catalog.json");
 
   // Open catalog.json for writing
-  File catF = FFat.open("/BM/catalog.json", "w");
+  File catF;
+  {
+    DisplayPauseGuard _dpg;
+    if (!FFat.exists("/BM")) FFat.mkdir("/BM");
+    FFat.remove("/BM/catalog.json");
+    catF = FFat.open("/BM/catalog.json", "w");
+  }
   if (!catF) {
     showStatus2("BambuMan Sync", "FAT write fail");
     delay(3000);
     enterBmCatBrowse(0);
     return;
   }
-  catF.print("[");
+  { DisplayPauseGuard _dpg; catF.print("["); }
 
   int count = 0;
   bool firstCat = true;
@@ -1019,7 +1044,7 @@ void bmOledSyncCatalog() {
   hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
   int code = hc.GET();
   if (code != 200) {
-    catF.print("]"); catF.close();
+    { DisplayPauseGuard _dpg; catF.print("]"); catF.close(); }
     hc.end();
     char err[20];
     snprintf(err, sizeof(err), "HTTP %d", code);
@@ -1113,6 +1138,8 @@ void bmOledSyncCatalog() {
     mat.replace("\"", "\\"); typ.replace("\"", "\\");
     col.replace("\"", "\\"); uid.replace("\"", "\\");
 
+    {
+    DisplayPauseGuard _dpg;
     // Write to catalog.json
     if (!firstCat) catF.print(",");
     firstCat = false;
@@ -1164,11 +1191,10 @@ void bmOledSyncCatalog() {
       bmSkipBytes(stream, compSize);
       downloaded += compSize;
     }
+    }
   }
 
-  catF.print("]");
-  catF.flush();
-  catF.close();
+  { DisplayPauseGuard _dpg; catF.print("]"); catF.flush(); catF.close(); }
   hc.end();
 
   DBGF("[BM] sync done: %d files\n", count);
@@ -1241,7 +1267,8 @@ String bmCatFetchUid(const String& uid) {
     DBGLN("[BM]  No m/t/c — using fallback path");
   }
   ensureParentDirs(savePath);
-  File f = FFat.open(savePath, "w");
+  File f;
+  { DisplayPauseGuard _dpg; f = FFat.open(savePath, "w"); }
   if (!f) {
     http.end();
     showStatus("BambuMan Library\nFFat write\nfailed!");
@@ -1249,12 +1276,12 @@ String bmCatFetchUid(const String& uid) {
     return "";
   }
 
-  int written = http.writeToStream(&f);
-  f.close();
+  int written;
+  { DisplayPauseGuard _dpg; written = http.writeToStream(&f); f.close(); }
   http.end();
 
   if (written != DUMP_SIZE) {
-    FFat.remove(savePath);
+    { DisplayPauseGuard _dpg; FFat.remove(savePath); }
     DBGF("[BM]  incomplete %d/%d\n", written, DUMP_SIZE);
     showStatus(("BambuMan Library\nIncomplete:\n" + String(written) + "/" + String(DUMP_SIZE) + "").c_str());
     ledFlash(255, 0, 0, 2);
@@ -1318,9 +1345,14 @@ static void processBmCatBrowseTap() {
       }
       enterBmCatBrowse(3); return;
     }
-    File df = FFat.open(saved, FILE_READ);
-    if (df && df.size() == DUMP_SIZE) {
-      df.read(dumpBuf, DUMP_SIZE); df.close();
+    bool dumpOk = false;
+    {
+      DisplayPauseGuard _dpg;
+      File df = FFat.open(saved, FILE_READ);
+      if (df && df.size() == DUMP_SIZE) { df.read(dumpBuf, DUMP_SIZE); df.close(); dumpOk = true; }
+      else if (df) df.close();
+    }
+    if (dumpOk) {
       strncpy(selectedDumpPath, saved.c_str(), sizeof(selectedDumpPath) - 1);
       TagInfo preview; flatToTag(dumpBuf, &preview);
       char msg[128];
@@ -1335,7 +1367,6 @@ static void processBmCatBrowseTap() {
         delay(20);
       }
     } else {
-      if (df) df.close();
       showStatus(("BambuMan Library\nSaved!\n" + saved).c_str());
       ledFlash(0, 255, 0, 2);
       unsigned long t0 = millis();

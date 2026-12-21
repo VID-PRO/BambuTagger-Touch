@@ -112,15 +112,27 @@ LGFX lcd;
 
 // Pause screen updates while NFC tag read/write accesses run on the RC522.
 // Nested-safe: DisplayPauseGuard may be used in calling and helper functions.
+static portMUX_TYPE g_displayPauseMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile int g_displayPauseDepth = 0;
 static inline bool displayIsPaused() { return g_displayPauseDepth > 0; }
-static inline void displayPause() { g_displayPauseDepth++; }
-static inline void displayResume() { if (g_displayPauseDepth > 0) g_displayPauseDepth--; }
+static inline void displayPause() {
+  portENTER_CRITICAL(&g_displayPauseMux);
+  g_displayPauseDepth++;
+  portEXIT_CRITICAL(&g_displayPauseMux);
+}
+static inline void displayResume() {
+  portENTER_CRITICAL(&g_displayPauseMux);
+  if (g_displayPauseDepth > 0) g_displayPauseDepth--;
+  portEXIT_CRITICAL(&g_displayPauseMux);
+}
 struct DisplayPauseGuard {
   DisplayPauseGuard() { displayPause(); }
   ~DisplayPauseGuard() { displayResume(); }
 };
 static inline void lcdUpdate() { if (!displayIsPaused()) lcd.display(); }
+static void ttStorageBusyHook(bool busy) {
+  if (busy) displayPause(); else displayResume();
+}
 
 // ── Debug output ──────────────────────────────────────────────
 #if DEBUG_SERIAL
@@ -145,6 +157,7 @@ static inline void lcdUpdate() { if (!displayIsPaused()) lcd.display(); }
 #include <esp_timer.h>
 #include "mbedtls/md.h"
 #include <vector>
+#include <freertos/FreeRTOS.h>
 #include "web_assets.h"
 #include "tigertag_runtime.h"
 
@@ -2219,12 +2232,14 @@ int rfidWriteDump(const uint8_t* buf, bool /*isMagicCard — now auto-detected v
 // ──────────────────────────────────────────────────────────────
 static bool touchPoll() { int tx, ty; return touchGet(&tx, &ty); }
 static bool touchCalLoad(uint16_t* params) {
+  DisplayPauseGuard _dpg;
   prefs.begin("touch", true);
   bool ok = prefs.getBytes("cal", params, 16) == 16;
   prefs.end();
   return ok;
 }
 static void touchCalSave(uint16_t* params) {
+  DisplayPauseGuard _dpg;
   prefs.begin("touch", false);
   prefs.putBytes("cal", params, 16);
   prefs.end();
@@ -2668,6 +2683,7 @@ bool apMode = false;
 
 // Save WiFi credentials to FFat as JSON (mirrors NVS storage)
 static void wifiSaveJson(const String& ssid, const String& pass) {
+  DisplayPauseGuard _dpg;
   if (!FFat.exists("/") || !FFat.begin(false)) {
     DBGLN("[WiFi]  FFat not available — skipping JSON save");
     return;
@@ -2685,6 +2701,7 @@ static void wifiSaveJson(const String& ssid, const String& pass) {
 
 // Load WiFi credentials from FFat JSON (fallback when NVS is empty)
 static bool wifiLoadJson(String& ssid, String& pass) {
+  DisplayPauseGuard _dpg;
   if (!FFat.exists("/wifi.json")) return false;
   File f = FFat.open("/wifi.json", FILE_READ);
   if (!f) return false;
@@ -2698,6 +2715,7 @@ static bool wifiLoadJson(String& ssid, String& pass) {
 }
 
 void wifiLoadCreds() {
+  DisplayPauseGuard _dpg;
   DBGLN("[WiFi]  Loading credentials from NVS...");
   prefs.begin("wifi", true);
   wifiSSID = prefs.getString("ssid", "");
@@ -2717,6 +2735,7 @@ void wifiLoadCreds() {
 }
 
 void wifiSaveCreds(const String& ssid, const String& pass) {
+  DisplayPauseGuard _dpg;
   DBGF("[WiFi]  Saving credentials for SSID: %s\n", ssid.c_str());
   prefs.begin("wifi", false);
   prefs.putString("ssid", ssid);
@@ -2729,6 +2748,7 @@ void wifiSaveCreds(const String& ssid, const String& pass) {
 
 // ── GitHub token helpers ───────────────────────────────────────────────
 void ghTokenSave(const String& token) {
+  DisplayPauseGuard _dpg;
   DBGF("[WiFi]  Saving GitHub token (%d chars)\n", token.length());
   prefs.begin("wifi", false);
   prefs.putString("ghtoken", token);
@@ -2939,8 +2959,11 @@ void apiStatus() {
   addNetworkFields(root["network"].to<JsonObject>());
 
   JsonObject storage = root["storage"].to<JsonObject>();
-  storage["fatTotal"] = (int)FFat.totalBytes();
-  storage["fatUsed"] = (int)FFat.usedBytes();
+  {
+    DisplayPauseGuard _dpg;
+    storage["fatTotal"] = (int)FFat.totalBytes();
+    storage["fatUsed"] = (int)FFat.usedBytes();
+  }
   int dumps = 0; countDumpFiles("/", dumps);
   storage["dumpCount"] = dumps;
   storage["selectedDump"] = String(selectedDumpPath);
@@ -3149,6 +3172,7 @@ String shortDumpName(const String& fullPath) {
 // Ensure all parent directories in a FAT path exist.
 // Required for LittleFS; harmless for legacy FFat.
 void ensureParentDirs(const String& path) {
+  DisplayPauseGuard _dpg;
   for (int i = 1; i < (int)path.length(); i++) {
     if (path[i] == '/') {
       String dir = path.substring(0, i);
@@ -3159,6 +3183,7 @@ void ensureParentDirs(const String& path) {
 
 
 void apiFiles() {
+  DisplayPauseGuard _dpg;
   DBGLN("[HTTP]  GET /api/files");
   String dir = httpServer.hasArg("dir") ? httpServer.arg("dir") : "/";
   if (!dir.startsWith("/")) dir = "/" + dir;
@@ -3191,6 +3216,7 @@ void apiFiles() {
 }
 
 void apiDelete() {
+  DisplayPauseGuard _dpg;
   DBGF("[HTTP]  POST /api/delete  file=%s\n",
        httpServer.arg("file").c_str());
   DynamicJsonDocument doc(128);
@@ -3218,6 +3244,7 @@ static void deleteAllDumpsRecursive(const String& path, int& count) {
   static int total = 0;
   total = 0;
   auto countBin = [](const String& p, auto& self) -> void {
+    DisplayPauseGuard _dpg;
     File dir = FFat.open(p);
     if (!dir || !dir.isDirectory()) return;
     File f = dir.openNextFile();
@@ -3238,6 +3265,7 @@ static void deleteAllDumpsRecursive(const String& path, int& count) {
   drawProgressBar(0, "Deleting tags...", "");
 
   auto delRec = [&](const String& p, auto& self) -> void {
+    DisplayPauseGuard _dpg;
     File dir = FFat.open(p);
     if (!dir || !dir.isDirectory()) return;
     File f = dir.openNextFile();
@@ -3282,6 +3310,7 @@ static File uploadFile;
 static bool uploadOk = false;
 
 void apiUploadHandler() {
+  DisplayPauseGuard _dpg;
   HTTPUpload& upload = httpServer.upload();
 
   if (upload.status == UPLOAD_FILE_START) {
@@ -3709,6 +3738,7 @@ void setup() {
   else {
     Serial.printf("FFat: %u/%u bytes used",
                   FFat.usedBytes(), FFat.totalBytes());
+    ttRuntimeSetStorageBusyHook(ttStorageBusyHook);
     ttRuntimeBegin(&FFat, "/tigertag");
   }
 

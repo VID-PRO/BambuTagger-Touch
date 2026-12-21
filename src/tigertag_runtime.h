@@ -57,6 +57,9 @@ bool ttRuntimeSyncStart();
 void ttRuntimeAutoTick(bool wifiConnected);
 void ttRuntimeGetStatus(TtRuntimeStatus* out);
 void ttRuntimeResetCache();
+// Optional hook invoked around flash cache reads/writes (Touch pauses display updates).
+typedef void (*TtStorageBusyHook)(bool busy);
+void ttRuntimeSetStorageBusyHook(TtStorageBusyHook hook);
 
 // Lookup helpers: runtime (synced) tables first, embedded tables as fallback.
 // Return nullptr when an id is unknown.

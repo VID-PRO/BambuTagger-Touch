@@ -55,6 +55,12 @@ OtaRelease ghGetLatestRelease() {
     rel.tag = rel.tag + " (no asset)";  // tag carries the hint
   return rel;
 }
+// Pause display updates while the internal flash/OTA partition is accessed.
+static bool otaFlashBegin(size_t sz) { DisplayPauseGuard _dpg; return Update.begin(sz); }
+static size_t otaFlashWrite(uint8_t* data, size_t len) { DisplayPauseGuard _dpg; return Update.write(data, len); }
+static bool otaFlashEnd(bool even) { DisplayPauseGuard _dpg; return Update.end(even); }
+static void otaFlashAbort() { DisplayPauseGuard _dpg; Update.abort(); }
+
 void otaDrawProgress(int pct, const char* label) {
   drawProgressBar(pct, "OTA Firmware", label);
 }
@@ -73,7 +79,7 @@ String otaFlash(const OtaRelease& rel, bool progressOled) {
 
   int totalSize = (rel.size > 0) ? rel.size : http.getSize();
   DBGF("[OTA]  totalSize=%d\n", totalSize);
-  if (!Update.begin((totalSize > 0) ? (size_t)totalSize : UPDATE_SIZE_UNKNOWN)) {
+  if (!otaFlashBegin((totalSize > 0) ? (size_t)totalSize : UPDATE_SIZE_UNKNOWN)) {
     String e = Update.errorString();
     http.end();
     return "begin: " + e;
@@ -89,9 +95,9 @@ String otaFlash(const OtaRelease& rel, bool progressOled) {
     if (!avail) { delay(2); continue; }
     int n = stream->readBytes(buf, min(avail, (int)sizeof(buf)));
     if (n <= 0) break;
-    if (Update.write(buf, n) != (size_t)n) {
+    if (otaFlashWrite(buf, n) != (size_t)n) {
       String e = Update.errorString();
-      http.end(); Update.abort();
+      http.end(); otaFlashAbort();
       return "write: " + e;
     }
     written += n;
@@ -103,7 +109,7 @@ String otaFlash(const OtaRelease& rel, bool progressOled) {
   }
   http.end();
 
-  if (!Update.end(true)) {
+  if (!otaFlashEnd(true)) {
     return "end: " + String(Update.errorString());
   }
   DBGF("[OTA]  flash OK — %d bytes written\n", written);
@@ -124,7 +130,7 @@ void apiOtaUploadHandler() {
     ledSet(255, 200, 0);
     otaDrawProgress(0, "Upload...");
     DBGF("[OTA]  local upload start: %s\n", upload.filename.c_str());
-    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+    if (!otaFlashBegin(UPDATE_SIZE_UNKNOWN)) {
       otaUpError = "begin: " + String(Update.errorString());
       otaUpActive = false;
       showStatus(("OTA Update\nOTA Failed!\n" + otaUpError).c_str());
@@ -132,9 +138,9 @@ void apiOtaUploadHandler() {
     }
   } else if (upload.status == UPLOAD_FILE_WRITE) {
     if (!otaUpActive) return;
-    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+    if (otaFlashWrite(upload.buf, upload.currentSize) != upload.currentSize) {
       otaUpError = "write: " + String(Update.errorString());
-      Update.abort();
+      otaFlashAbort();
       otaUpActive = false;
       showStatus(("OTA Update\nOTA Failed!\n" + otaUpError).c_str());
       ledFlash(255, 0, 0, 3);
@@ -152,7 +158,7 @@ void apiOtaUploadHandler() {
   } else if (upload.status == UPLOAD_FILE_END) {
     if (!otaUpActive) return;
     if (upload.totalSize > 0) otaUpSize = upload.totalSize;
-    if (Update.end(true)) {
+    if (otaFlashEnd(true)) {
       otaUpOk = true;
       otaUpActive = false;
       otaDrawProgress(100, "Done! Rebooting");
@@ -165,7 +171,7 @@ void apiOtaUploadHandler() {
       ledFlash(255, 0, 0, 3);
     }
   } else if (upload.status == UPLOAD_FILE_ABORTED) {
-    if (otaUpActive) { Update.abort(); otaUpActive = false; }
+    if (otaUpActive) { otaFlashAbort(); otaUpActive = false; }
     otaUpError = "Upload abgebrochen";
     showStatus("OTA Update\nUpload aborted");
     ledFlash(255, 0, 0, 2);

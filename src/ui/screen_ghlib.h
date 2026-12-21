@@ -69,6 +69,7 @@ void apiList() {
   httpServer.send(200, "application/json", out);
 }
 void apiDownload() {
+  DisplayPauseGuard _dpg;
   DynamicJsonDocument req(256);
   deserializeJson(req, httpServer.arg("plain"));
 
@@ -297,6 +298,7 @@ int ghParseJson(const uint8_t* jsonBytes, size_t jsonLen, uint8_t* outBuf) {
   return 0;
 }
 bool ghSaveFile(const String& rawUrl, const String& localName) {
+  DisplayPauseGuard _dpg;
   DBGF("[GH]  Downloading: %s -> %s\n", rawUrl.c_str(), localName.c_str());
 
   String rawUrlTmp = rawUrl;
@@ -545,9 +547,14 @@ static void processGhBrowseTap() {
     ledFlash(0, 255, 0, 3);
     ghDlStatus = "Saved: " + localName;
     fatNavigateTo(localName);
-    File df = FFat.open(localName, FILE_READ);
-    if (df && (int)df.size() == DUMP_SIZE) {
-      df.read(dumpBuf, DUMP_SIZE); df.close();
+    bool dumpOk = false;
+    {
+      DisplayPauseGuard _dpg;
+      File df = FFat.open(localName, FILE_READ);
+      if (df && (int)df.size() == DUMP_SIZE) { df.read(dumpBuf, DUMP_SIZE); df.close(); dumpOk = true; }
+      else if (df) df.close();
+    }
+    if (dumpOk) {
       strncpy(selectedDumpPath, localName.c_str(), sizeof(selectedDumpPath) - 1);
       TagInfo preview; flatToTag(dumpBuf, &preview);
       char msg[128];
@@ -561,7 +568,6 @@ static void processGhBrowseTap() {
         delay(20);
       }
     } else {
-      if (df) df.close();
       showStatus2("Downloaded!", ("Use WriteDump\n" + shortDumpName(localName)).c_str());
       delay(3000);
     }

@@ -51,6 +51,17 @@ static TaskHandle_t sSyncTask = nullptr;
 static bool sAutoStarted = false;
 static uint32_t sAutoFirstWifiMs = 0;
 static uint32_t sAutoLastAttemptMs = 0;
+static TtStorageBusyHook sStorageHook = nullptr;
+
+void ttRuntimeSetStorageBusyHook(TtStorageBusyHook hook) { sStorageHook = hook; }
+
+struct RtStoragePause {
+  bool active;
+  RtStoragePause() {
+    if (sStorageHook) { sStorageHook(true); active = true; } else active = false;
+  }
+  ~RtStoragePause() { if (active) sStorageHook(false); }
+};
 
 // Manifest keys / endpoints / GitHub filenames per dataset index
 static const char* const kManifestKeys[TT_RT_DATASET_COUNT] = {
@@ -234,6 +245,7 @@ static bool rtReadStrAlloc(File& f, char*& out) {
 
 static bool rtSaveCache(const RtTables& t, const uint64_t stamps[TT_RT_DATASET_COUNT]) {
   if (!sFs) return false;
+  RtStoragePause _storagePause;
   if (!sFs->exists(sDir)) sFs->mkdir(sDir);
   String path = String(sDir) + "/tables.bin";
   String tmp = String(sDir) + "/tables.tmp";
@@ -286,6 +298,7 @@ static bool rtSaveCache(const RtTables& t, const uint64_t stamps[TT_RT_DATASET_C
 
 static bool rtLoadCache() {
   if (!sFs) return false;
+  RtStoragePause _storagePause;
   String path = String(sDir) + "/tables.bin";
   if (!sFs->exists(path)) return false;
   File f = sFs->open(path, "r");
@@ -413,6 +426,7 @@ void ttRuntimeResetCache() {
   memset(sStamps, 0, sizeof(sStamps));
   rtUnlock();
   if (sFs) {
+    RtStoragePause _storagePause;
     String path = String(sDir) + "/tables.bin";
     if (sFs->exists(path)) sFs->remove(path);
   }
