@@ -3558,6 +3558,7 @@ void setupHTTPServer() {
   httpServer.on("/api/bm/fetch", HTTP_GET, apiBmFetch);
   httpServer.on("/api/bm/list", HTTP_GET, apiBmList);
   httpServer.on("/api/bm/sync", HTTP_POST, apiBmSync);
+  httpServer.on("/api/bm/sync/quick", HTTP_POST, apiBmSyncQuick);
   httpServer.on("/api/bm/catalog", HTTP_GET,  apiBmCatalog);
   httpServer.on("/api/ota/check",  HTTP_GET,  apiOtaCheck);
   httpServer.on("/api/ota/update", HTTP_POST, apiOtaUpdate);

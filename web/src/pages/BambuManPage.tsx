@@ -22,9 +22,13 @@ export function BambuManPage() {
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [fullBusy, setFullBusy] = useState(false);
+  const [fullError, setFullError] = useState<string | null>(null);
+  const [fullMessage, setFullMessage] = useState<string | null>(null);
 
   const [filterMat, setFilterMat] = useState('');
   const [filterName, setFilterName] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(100);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [resultMessage, setResultMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
 
@@ -93,6 +97,10 @@ export function BambuManPage() {
     });
   }, [catalog, filterMat, filterName]);
 
+  useEffect(() => {
+    setVisibleLimit(100);
+  }, [filterMat, filterName, catalog]);
+
   if (!k.status) return <PageLoading />;
 
   const syncCatalog = async () => {
@@ -112,6 +120,26 @@ export function BambuManPage() {
       k.toast(msg, 'error');
     } finally {
       setSyncBusy(false);
+    }
+  };
+
+  const fullDownload = async () => {
+    if (!backend || fullBusy) return;
+    setFullBusy(true);
+    setFullError(null);
+    setFullMessage(null);
+    try {
+      const res = await backend.fullDownloadBambuMan();
+      const text = `Full Download abgeschlossen: ${res.count} Tags offline gespeichert.`;
+      setFullMessage(text);
+      k.toast(text, 'ok');
+      await Promise.all([loadCatalog(true), loadFiles(true), k.refresh()]);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setFullError(msg);
+      k.toast(msg, 'error');
+    } finally {
+      setFullBusy(false);
     }
   };
 
@@ -190,7 +218,8 @@ export function BambuManPage() {
   };
 
   const catalogCount = catalog ? catalog.length : 0;
-  const shown = filtered.slice(0, 100);
+  const shown = filtered.slice(0, visibleLimit);
+  const titleCount = catalog ? catalogCount.toLocaleString('de-DE') : 'Community';
 
   return (
     <>
@@ -198,7 +227,7 @@ export function BambuManPage() {
         eyebrow="BAMBUMAN · COMMUNITY-KATALOG"
         title={
           <>
-            2.600 Tags. <span className="accent">Durchsuchbar.</span>
+            {titleCount} Tags. <span className="accent">Durchsuchbar.</span>
           </>
         }
         lead="Synchronisiere den bambuman.ee-Katalog, suche nach Material, Typ, Farbe oder UID und lade passende Tag-Dumps direkt auf das Gerät."
@@ -215,21 +244,27 @@ export function BambuManPage() {
         }
       >
         <div className="hero-actions" style={{ marginTop: 0 }}>
-          <Button icon={<RefreshCw size={16} />} loading={syncBusy} disabled={syncBusy} onClick={() => void syncCatalog()}>
+          <Button icon={<RefreshCw size={16} />} loading={syncBusy} disabled={syncBusy || fullBusy} onClick={() => void syncCatalog()}>
             {syncBusy ? 'Synchronisiere …' : 'Katalog synchronisieren'}
           </Button>
+          <Button variant="outline" icon={<Download size={16} />} loading={fullBusy} disabled={syncBusy || fullBusy} onClick={() => void fullDownload()}>
+            {fullBusy ? 'Lade alle Tags …' : 'Full Download'}
+          </Button>
           <span className="muted small">
-            Lädt den vollständigen Community-Katalog von bambuman.ee (kann 30–60 Sekunden dauern).
+            „Katalog synchronisieren“ lädt nur die Tag-Liste. „Full Download“ lädt alle Tag-Dumps kompakt auf das Gerät,
+            sodass die Bibliothek offline nutzbar ist (kann einige Minuten dauern).
           </span>
         </div>
-        {syncBusy && (
+        {(syncBusy || fullBusy) && (
           <div className="ota-progress">
             <div className="slider-head">
-              <span className="field-label">Katalog wird von bambuman.ee geladen …</span>
+              <span className="field-label">
+                {fullBusy ? 'Full Download: alle Tags werden von bambuman.ee geladen …' : 'Katalog wird von bambuman.ee geladen …'}
+              </span>
               <span className="slider-value">Bitte warten</span>
             </div>
             <div className="progress">
-              <div className="progress-fill tone-accent" style={{ width: '65%' }} />
+              <div className="progress-fill tone-accent" style={{ width: fullBusy ? '35%' : '65%' }} />
             </div>
           </div>
         )}
@@ -241,6 +276,16 @@ export function BambuManPage() {
         {syncMessage && (
           <Callout tone="success" title="Synchronisation abgeschlossen">
             {syncMessage}
+          </Callout>
+        )}
+        {fullError && (
+          <Callout tone="danger" title="Full Download fehlgeschlagen">
+            {fullError}
+          </Callout>
+        )}
+        {fullMessage && (
+          <Callout tone="success" title="Full Download abgeschlossen">
+            {fullMessage}
           </Callout>
         )}
       </Card>
@@ -343,11 +388,20 @@ export function BambuManPage() {
                     </tbody>
                   </table>
                 </div>
-                {filtered.length > 100 && (
-                  <p className="field-hint">
-                    Zeige 100 von {filtered.length} Einträgen – grenze die Suche ein, um weitere Treffer zu sehen.
-                  </p>
-                )}
+                <div className="hero-actions" style={{ marginTop: 12, alignItems: 'center' }}>
+                  <span className="field-hint">
+                    Zeige {shown.length.toLocaleString('de-DE')} von {filtered.length.toLocaleString('de-DE')} Einträgen.
+                  </span>
+                  {filtered.length > shown.length && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setVisibleLimit((n) => Math.min(filtered.length, n + 200))}
+                    >
+                      Mehr anzeigen (+200)
+                    </Button>
+                  )}
+                </div>
               </>
             )}
           </>

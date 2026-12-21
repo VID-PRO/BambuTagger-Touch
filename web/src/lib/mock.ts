@@ -373,6 +373,16 @@ export class MockBackend implements Backend {
     return { ok: true, count: this.catalog.length };
   }
 
+  async fullDownloadBambuMan() {
+    await sleep(2500);
+    this.bmSynced = true;
+    this.catalog = [...DEMO_CATALOG];
+    for (const e of this.catalog) {
+      this.bmFiles.set(`/BM/${e.m}/${e.t}/${e.c}/${e.u}.bin`, 1024);
+    }
+    return { ok: true, count: this.catalog.length };
+  }
+
   async fetchBambuMan(uid: string, entry?: { m: string; t: string; c: string }) {
     await sleep(900);
     const upper = uid.trim().toUpperCase();

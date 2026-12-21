@@ -29,6 +29,7 @@ export interface Backend {
   listBambuMan(): Promise<BambuManFile[]>;
   getBambuManCatalog(): Promise<BambuManCatalogEntry[] | null>;
   syncBambuMan(): Promise<{ ok: boolean; count: number }>;
+  fullDownloadBambuMan(): Promise<{ ok: boolean; count: number }>;
   fetchBambuMan(
     uid: string,
     entry?: { m: string; t: string; c: string },
@@ -233,7 +234,10 @@ export class HttpBackend implements Backend {
     }
   }
   syncBambuMan() {
-    return httpJson<{ ok: boolean; count: number }>(this.baseUrl, '/api/bm/sync', { method: 'POST' }, 300000);
+    return httpJson<{ ok: boolean; count: number }>(this.baseUrl, '/api/bm/sync/quick', { method: 'POST' }, 180000);
+  }
+  fullDownloadBambuMan() {
+    return httpJson<{ ok: boolean; count: number }>(this.baseUrl, '/api/bm/sync', { method: 'POST' }, 900000);
   }
   async fetchBambuMan(uid: string, entry?: { m: string; t: string; c: string }) {
     const params = new URLSearchParams({ uid });

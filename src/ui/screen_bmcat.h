@@ -192,13 +192,14 @@ static bool bmReadExact(WiFiClient* s, uint8_t* buf, int n) {
   }
   return true;
 }
-static void bmSkipBytes(WiFiClient* s, int n) {
+static bool bmSkipBytes(WiFiClient* s, int n) {
   uint8_t tmp[64];
   while (n > 0) {
     int c = min(n, (int)sizeof(tmp));
-    if (!bmReadExact(s, tmp, c)) return;
+    if (!bmReadExact(s, tmp, c)) return false;
     n -= c;
   }
+  return true;
 }
 static bool bmInflateToFile(WiFiClient* s, long compSize, long uncompSize, File& outF) {
   static tinfl_decompressor inflator;
@@ -257,171 +258,422 @@ void bmCacheInvalidate() {
   bmCacheValid = false;
   DBGLN("[BM] Cache invalidated");
 }
-void apiBmSync() {
-  if (!WiFi.isConnected()) {
-    httpServer.send(503, "application/json", "{\"error\":\"No WiFi\"}");
-    return;
+
+// ---------------------------------------------------------------------------
+//  BambuMan full download: compact compressed pack (/BM/pack.bin + pack.idx)
+//  Storing 11k x 1 KB dumps as individual files does not fit the 12 MB FFat
+//  partition (4 KB clusters); the packed store keeps the compressed ZIP
+//  streams (about 7.3 MB) and inflates a dump on demand.
+// ---------------------------------------------------------------------------
+struct BmSyncResult { bool ok; int count; String error; };
+struct BmPackFileHeader { char magic[8]; uint32_t version; };
+struct BmPackIdxRec {
+  char uid[16];
+  uint32_t offset;
+  uint32_t csize;
+  uint16_t usize;
+  uint8_t method;
+  uint8_t reserved;
+};
+static const char* const BM_PACK_PATH = "/BM/pack.bin";
+static const char* const BM_PACK_IDX  = "/BM/pack.idx";
+static const char* const BM_CAT_PATH  = "/BM/catalog.json";
+
+static String bmErrText(int code) {
+  return String("HTTP ") + String(code);
+}
+
+static bool bmCopyStreamToPack(WiFiClient* stream, File& packF, uint32_t bytes,
+                               uint32_t& packSize, long& downloaded,
+                               bool& readErr, bool& fatErr) {
+  static uint8_t buf[512];
+  while (bytes > 0) {
+    int chunk = min((int)sizeof(buf), (int)bytes);
+    if (!bmReadExact(stream, buf, chunk)) { readErr = true; return false; }
+    if (packF.write(buf, chunk) != (size_t)chunk) { fatErr = true; return false; }
+    bytes -= chunk;
+    packSize += chunk;
+    downloaded += chunk;
   }
+  return true;
+}
 
-  // Show status on display
-  bmProgressScreen("Syncing...");
-  ledSet(0, 0, 80);
+static bool bmPackExtract(const String& uid, const String& outPath) {
+  DisplayPauseGuard _dpg;
+  if (!FFat.exists(BM_PACK_IDX) || !FFat.exists(BM_PACK_PATH)) return false;
+  File idx = FFat.open(BM_PACK_IDX, "r");
+  if (!idx) return false;
+  BmPackFileHeader hdr;
+  if (idx.read((uint8_t*)&hdr, sizeof(hdr)) != sizeof(hdr) ||
+      memcmp(hdr.magic, "BMPACK01", 8) != 0 || hdr.version != 1) {
+    idx.close();
+    return false;
+  }
+  BmPackIdxRec rec;
+  bool found = false;
+  while (idx.read((uint8_t*)&rec, sizeof(rec)) == sizeof(rec)) {
+    if (strncmp(rec.uid, uid.c_str(), sizeof(rec.uid) - 1) == 0) { found = true; break; }
+  }
+  idx.close();
+  if (!found) return false;
+  if (rec.csize == 0 || rec.csize > 4096 || rec.usize != DUMP_SIZE) return false;
+  if (rec.method != 0 && rec.method != 8) return false;
 
+  uint8_t* comp = (uint8_t*)malloc(rec.csize);
+  if (!comp) return false;
+  File pf = FFat.open(BM_PACK_PATH, "r");
+  bool ok = false;
+  if (pf) {
+    if (pf.seek(rec.offset)) ok = (pf.read(comp, rec.csize) == rec.csize);
+    pf.close();
+  }
+  uint8_t dumpTmp[DUMP_SIZE];
+  if (ok) {
+    if (rec.method == 0) {
+      if (rec.csize == DUMP_SIZE) memcpy(dumpTmp, comp, DUMP_SIZE);
+      else ok = false;
+    } else {
+      ok = (tinfl_decompress_mem_to_mem(dumpTmp, DUMP_SIZE, comp, rec.csize, 0) == DUMP_SIZE);
+    }
+  }
+  free(comp);
+  if (!ok) return false;
+
+  ensureParentDirs(outPath);
+  File out = FFat.open(outPath, "w");
+  if (!out) return false;
+  ok = (out.write(dumpTmp, DUMP_SIZE) == DUMP_SIZE);
+  out.close();
+  if (!ok) FFat.remove(outPath);
+  return ok;
+}
+
+static bool bmQuickSyncCatalog(bool showProgress, BmSyncResult& res) {
+  res.ok = false; res.count = 0; res.error = "";
+  if (WiFi.status() != WL_CONNECTED) { res.error = "Kein WLAN"; return false; }
+  if (showProgress) { bmProgressScreen("1/3 Find ZIP..."); ledSet(0, 0, 80); }
   String zipUrl = bmFindZipUrl();
-  if (zipUrl.isEmpty()) {
-    bmProgressScreen("Syncing...", "ZIP not found");
-    httpServer.send(503, "application/json", "{\"error\":\"ZIP URL not found\"}");
-    delay(3000);
-    return;
+  if (zipUrl.isEmpty()) { res.error = "ZIP nicht gefunden"; return false; }
+
+  if (showProgress) bmProgressScreen("2/3 Read catalog...");
+  long fileSize = 0;
+  {
+    HTTPClient hc;
+    hc.begin(zipUrl);
+    hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
+    hc.sendRequest("HEAD");
+    fileSize = hc.getSize();
+    hc.end();
+  }
+  if (fileSize <= 0) { res.error = "HEAD fehlgeschlagen"; return false; }
+
+  uint8_t tail[512] = {};
+  {
+    long ts = fileSize - 512;
+    if (ts < 0) ts = 0;
+    HTTPClient hc;
+    hc.begin(zipUrl);
+    hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
+    hc.addHeader("Range", "bytes=" + String(ts) + "-");
+    hc.GET();
+    WiFiClient* s = hc.getStreamPtr();
+    int got = 0;
+    unsigned long t0 = millis();
+    while (got < 512 && millis() - t0 < 12000) {
+      int r = s->readBytes(tail + got, 512 - got);
+      if (r > 0) { got += r; t0 = millis(); }
+      else delay(10);
+    }
+    hc.end();
+    if (got < 22) { res.error = "Katalog unvollstaendig"; return false; }
   }
 
-  // Ensure fresh catalog
-  File catF;
+  long cd_offset = -1, cd_size = -1;
+  for (int i = 510; i >= 0; i--) {
+    if (tail[i] == 0x50 && tail[i+1] == 0x4B && tail[i+2] == 0x05 && tail[i+3] == 0x06) {
+      cd_size = (long)tail[i+12] | ((long)tail[i+13]<<8) | ((long)tail[i+14]<<16) | ((long)tail[i+15]<<24);
+      cd_offset = (long)tail[i+16] | ((long)tail[i+17]<<8) | ((long)tail[i+18]<<16) | ((long)tail[i+19]<<24);
+      break;
+    }
+  }
+  if (cd_offset < 0 || cd_size <= 0) { res.error = "ZIP-Verzeichnis nicht gefunden"; return false; }
+
+  if (showProgress) { bmProgressScreen("3/3 Writing..."); ledSet(255,200,0); }
+  File outF;
   {
     DisplayPauseGuard _dpg;
     if (!FFat.exists("/BM")) FFat.mkdir("/BM");
-    FFat.remove("/BM/catalog.json");
-    catF = FFat.open("/BM/catalog.json", "w");
+    FFat.remove(BM_CAT_PATH);
+    outF = FFat.open(BM_CAT_PATH, "w");
   }
-  if (!catF) {
-    httpServer.send(503, "application/json", "{\"error\":\"Cannot write catalog\"}");
-    return;
-  }
-  { DisplayPauseGuard _dpg; catF.print("["); }
+  if (!outF) { res.error = "FAT-Speicher voll"; return false; }
 
   int count = 0;
-  bool firstCat = true;
-  unsigned long lastDraw = 0;
-
-  WiFiClientSecure wcs;
-  wcs.setInsecure();
-  HTTPClient hc;
-  hc.begin(wcs, zipUrl);
-  hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
-  int code = hc.GET();
-  if (code != 200) {
-    { DisplayPauseGuard _dpg; catF.print("]"); catF.close(); }
-    hc.end();
-    bmProgressScreen("Syncing...", ("HTTP " + String(code)).c_str());
-    httpServer.send(503, "application/json", "{\"error\":\"HTTP " + String(code) + "\"}");
-    delay(3000);
-    return;
-  }
-
-  WiFiClient* stream = hc.getStreamPtr();
-  uint8_t lhdr[26];
-  uint8_t fname[280];
-
-  while (true) {
-    uint32_t sig = 0;
-    if (!bmReadExact(stream, (uint8_t*)&sig, 4)) break;
-    if (sig != 0x04034b50) break;
-
-    if (!bmReadExact(stream, lhdr, 26)) break;
-
-    uint16_t compMethod = lhdr[4] | ((uint16_t)lhdr[5] << 8);
-    uint32_t compSize   = (uint32_t)lhdr[14] | ((uint32_t)lhdr[15] << 8)
-                        | ((uint32_t)lhdr[16] << 16) | ((uint32_t)lhdr[17] << 24);
-    uint32_t uncompSize = (uint32_t)lhdr[18] | ((uint32_t)lhdr[19] << 8)
-                        | ((uint32_t)lhdr[20] << 16) | ((uint32_t)lhdr[21] << 24);
-    uint16_t fnLen = lhdr[22] | ((uint16_t)lhdr[23] << 8);
-    uint16_t exLen = lhdr[24] | ((uint16_t)lhdr[25] << 8);
-
-    int fnRead = min((int)fnLen, 279);
-    if (!bmReadExact(stream, fname, fnRead)) break;
-    fname[fnRead] = 0;
-    if (fnLen > fnRead) bmSkipBytes(stream, fnLen - fnRead);
-    if (exLen > 0) bmSkipBytes(stream, exLen);
-
-    String path = String((char*)fname);
-
-    // Update display periodically
-    if (millis() - lastDraw > 500) {
-      lastDraw = millis();
-      bmProgressScreen("Extracting...", (String(count) + " files").c_str());
+  String err = "";
+  {
+    WiFiClientSecure wcs; wcs.setInsecure(); wcs.setTimeout(30000);
+    HTTPClient hc;
+    hc.begin(wcs, zipUrl);
+    hc.setTimeout(30000);
+    hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
+    hc.addHeader("Range", "bytes=" + String(cd_offset) + "-" + String(cd_offset + cd_size - 1));
+    int code = hc.GET();
+    if (code != 200 && code != 206) {
+      { DisplayPauseGuard _dpg; outF.close(); }
+      hc.end();
+      FFat.remove(BM_CAT_PATH);
+      res.error = bmErrText(code);
+      return false;
+    }
+    WiFiClient* stream = hc.getStreamPtr();
+    uint8_t hdr[46], fname[280];
+    bool first = true;
+    long remaining = cd_size;
+    { DisplayPauseGuard _dpg; outF.print("["); }
+    while (remaining >= 46) {
+      if (!bmReadExact(stream, hdr, 46)) { err = "Katalog unvollstaendig"; break; }
+      remaining -= 46;
+      if (hdr[0] != 0x50 || hdr[1] != 0x4B || hdr[2] != 0x01 || hdr[3] != 0x02) { err = "ZIP-Verzeichnis beschaedigt"; break; }
+      uint16_t fnLen = (uint16_t)hdr[28] | ((uint16_t)hdr[29] << 8);
+      uint16_t exLen = (uint16_t)hdr[30] | ((uint16_t)hdr[31] << 8);
+      uint16_t cmLen = (uint16_t)hdr[32] | ((uint16_t)hdr[33] << 8);
+      int fnRead = min((int)fnLen, 279);
+      if (!bmReadExact(stream, fname, fnRead)) { err = "Katalog unvollstaendig"; break; }
+      fname[fnRead] = 0;
+      remaining -= fnLen;
+      if (fnLen > fnRead) { if (!bmSkipBytes(stream, fnLen - fnRead)) { err = "Netzwerkfehler"; break; } remaining -= (fnLen - fnRead); }
+      if (exLen > 0) { if (!bmSkipBytes(stream, exLen)) { err = "Netzwerkfehler"; break; } remaining -= exLen; }
+      if (cmLen > 0) { if (!bmSkipBytes(stream, cmLen)) { err = "Netzwerkfehler"; break; } remaining -= cmLen; }
+      String path = String((char*)fname);
+      if (!path.endsWith("/data.bin")) continue;
+      int s0 = path.indexOf('/');
+      int s1 = s0 >= 0 ? path.indexOf('/', s0+1) : -1;
+      int s2 = s1 >= 0 ? path.indexOf('/', s1+1) : -1;
+      int s3 = s2 >= 0 ? path.indexOf('/', s2+1) : -1;
+      if (s0 < 0 || s1 < 0 || s2 < 0 || s3 < 0) continue;
+      String mat = path.substring(0, s0);
+      String typ = path.substring(s0+1, s1);
+      String col = path.substring(s1+1, s2);
+      String uid = path.substring(s2+1, s3);
+      if (uid.length() < 4 || uid.length() > 12) continue;
+      mat.replace("\"", "\\"); typ.replace("\"", "\\");
+      col.replace("\"", "\\"); uid.replace("\"", "\\");
+      {
+        DisplayPauseGuard _dpg;
+        if (!first) outF.print(","); first = false;
+        outF.print("{\"u\":\""); outF.print(uid);
+        outF.print("\",\"m\":\""); outF.print(mat);
+        outF.print("\",\"t\":\""); outF.print(typ);
+        outF.print("\",\"c\":\""); outF.print(col);
+        outF.print("\"}");
+        count++;
+      }
       yield();
     }
+    { DisplayPauseGuard _dpg; outF.print("]"); outF.flush(); outF.close(); }
+    hc.end();
+  }
+  if (err.length()) { FFat.remove(BM_CAT_PATH); res.error = err; return false; }
+  res.ok = true; res.count = count;
+  return true;
+}
 
-    {
+static bool bmFullSyncCatalog(bool showProgress, BmSyncResult& res) {
+  res.ok = false; res.count = 0; res.error = "";
+  if (WiFi.status() != WL_CONNECTED) { res.error = "Kein WLAN"; return false; }
+  if (showProgress) { bmProgressScreen("1/4 Find ZIP..."); ledSet(0, 0, 80); }
+  String zipUrl = bmFindZipUrl();
+  if (zipUrl.isEmpty()) { res.error = "ZIP nicht gefunden"; return false; }
+
+  if (showProgress) bmProgressScreen("2/4 Getting size...");
+  long fileSize = 0;
+  {
+    HTTPClient hc;
+    hc.begin(zipUrl);
+    hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
+    hc.sendRequest("HEAD");
+    fileSize = hc.getSize();
+    hc.end();
+  }
+  if (fileSize <= 0) { res.error = "HEAD fehlgeschlagen"; return false; }
+
+  if (showProgress) { bmProgressScreen("3/4 Download & extract..."); ledSet(255,200,0); }
+  File catF, packF, idxF;
+  {
     DisplayPauseGuard _dpg;
-    if (!path.endsWith("/data.bin")) {
-      bmSkipBytes(stream, compSize);
-      continue;
-    }
-
-    int s0 = path.indexOf('/');
-    int s1 = s0 >= 0 ? path.indexOf('/', s0 + 1) : -1;
-    int s2 = s1 >= 0 ? path.indexOf('/', s1 + 1) : -1;
-    int s3 = s2 >= 0 ? path.indexOf('/', s2 + 1) : -1;
-    if (s0 < 0 || s1 < 0 || s2 < 0 || s3 < 0) {
-      bmSkipBytes(stream, compSize);
-      continue;
-    }
-    String mat = path.substring(0, s0);
-    String typ = path.substring(s0 + 1, s1);
-    String col = path.substring(s1 + 1, s2);
-    String uid = path.substring(s2 + 1, s3);
-
-    mat.replace("\"", "\\"); typ.replace("\"", "\\");
-    col.replace("\"", "\\"); uid.replace("\"", "\\");
-
-    if (!firstCat) catF.print(",");
-    firstCat = false;
-    catF.print("{\"u\":\""); catF.print(uid);
-    catF.print("\",\"m\":\""); catF.print(mat);
-    catF.print("\",\"t\":\""); catF.print(typ);
-    catF.print("\",\"c\":\""); catF.print(col);
-    catF.print("\"}");
-
-    // Build directory and extract file
-    String dir = "/" + mat;
-    if (!FFat.exists(dir)) FFat.mkdir(dir);
-    dir += "/" + typ;
-    if (!FFat.exists(dir)) FFat.mkdir(dir);
-    dir += "/" + col;
-    if (!FFat.exists(dir)) FFat.mkdir(dir);
-
-    String filePath = dir + "/" + uid + ".bin";
-    File outF = FFat.open(filePath, "w");
-    if (outF) {
-      bool ok = false;
-      if (compMethod == 0 && compSize == DUMP_SIZE) {
-        uint8_t buf[256];
-        long remain = compSize;
-        ok = true;
-        while (remain > 0) {
-          int chunk = min((long)sizeof(buf), remain);
-          if (!bmReadExact(stream, buf, chunk)) { ok = false; break; }
-          outF.write(buf, chunk);
-          remain -= chunk;
-        }
-      } else if (compMethod == 8) {
-        ok = bmInflateToFile(stream, compSize, uncompSize, outF);
-      } else {
-        bmSkipBytes(stream, compSize);
+    if (!FFat.exists("/BM")) FFat.mkdir("/BM");
+    FFat.remove(BM_CAT_PATH);
+    FFat.remove(BM_PACK_PATH);
+    FFat.remove(BM_PACK_IDX);
+    catF  = FFat.open(BM_CAT_PATH, "w");
+    packF = FFat.open(BM_PACK_PATH, "w");
+    idxF  = FFat.open(BM_PACK_IDX, "w");
+    if (catF && packF && idxF) {
+      BmPackFileHeader ph;
+      memset(&ph, 0, sizeof(ph));
+      memcpy(ph.magic, "BMPACK01", 8);
+      ph.version = 1;
+      if (idxF.write((uint8_t*)&ph, sizeof(ph)) != sizeof(ph)) {
+        /* mark as FAT error after closing */
       }
-      outF.close();
-      if (ok) count++;
-      else FFat.remove(filePath);
-    } else {
-      bmSkipBytes(stream, compSize);
     }
-    }
-    if (count % 50 == 0) yield();
+  }
+  if (!catF || !packF || !idxF) {
+    { DisplayPauseGuard _dpg; if (catF) catF.close(); if (packF) packF.close(); if (idxF) idxF.close(); FFat.remove(BM_CAT_PATH); }
+    res.error = "FAT-Speicher voll"; return false;
   }
 
-  { DisplayPauseGuard _dpg; catF.print("]"); catF.flush(); catF.close(); }
-  hc.end();
-  DBGF("[BM] Catalog: %d files\n", count);
+  int count = 0;
+  long downloaded = 0;
+  uint32_t packSize = 0;
+  bool readError = false, fatError = false;
+  String err = "";
+  {
+    WiFiClientSecure wcs; wcs.setInsecure(); wcs.setTimeout(30000);
+    HTTPClient hc;
+    hc.begin(wcs, zipUrl);
+    hc.setTimeout(30000);
+    hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
+    int code = hc.GET();
+    if (code != 200) {
+      { DisplayPauseGuard _dpg; catF.close(); packF.close(); idxF.close(); FFat.remove(BM_CAT_PATH); FFat.remove(BM_PACK_PATH); FFat.remove(BM_PACK_IDX); }
+      hc.end();
+      res.error = bmErrText(code);
+      return false;
+    }
+    WiFiClient* stream = hc.getStreamPtr();
+    uint8_t lhdr[30];
+    uint8_t fname[280];
+    { DisplayPauseGuard _dpg; catF.print("["); }
+    bool firstCat = true;
+    unsigned long lastDraw = 0;
+
+    while (true) {
+      uint32_t sig = 0;
+      if (!bmReadExact(stream, (uint8_t*)&sig, 4)) { readError = true; break; }
+      if (sig != 0x04034b50) break;  // central directory / end
+      downloaded += 4;
+      if (!bmReadExact(stream, lhdr, 26)) { readError = true; break; }
+      downloaded += 26;
+      uint16_t compMethod = lhdr[4] | ((uint16_t)lhdr[5] << 8);
+      uint32_t compSize   = (uint32_t)lhdr[14] | ((uint32_t)lhdr[15] << 8)
+                          | ((uint32_t)lhdr[16] << 16) | ((uint32_t)lhdr[17] << 24);
+      uint32_t uncompSize = (uint32_t)lhdr[18] | ((uint32_t)lhdr[19] << 8)
+                          | ((uint32_t)lhdr[20] << 16) | ((uint32_t)lhdr[21] << 24);
+      uint16_t fnLen = lhdr[22] | ((uint16_t)lhdr[23] << 8);
+      uint16_t exLen = lhdr[24] | ((uint16_t)lhdr[25] << 8);
+      int fnRead = min((int)fnLen, 279);
+      if (!bmReadExact(stream, fname, fnRead)) { readError = true; break; }
+      fname[fnRead] = 0;
+      downloaded += fnLen;
+      if (fnLen > fnRead) {
+        if (!bmSkipBytes(stream, fnLen - fnRead)) { readError = true; break; }
+        downloaded += (fnLen - fnRead);
+      }
+      if (exLen > 0) {
+        if (!bmSkipBytes(stream, exLen)) { readError = true; break; }
+        downloaded += exLen;
+      }
+      String path = String((char*)fname);
+
+      if (showProgress && millis() - lastDraw > 500) {
+        lastDraw = millis();
+        int pct = fileSize > 0 ? (int)(downloaded * 100LL / fileSize) : 0;
+        bmProgressScreen("3/4 Extracting...", (String(count) + " files").c_str(), pct);
+        yield();
+      }
+
+      if (!path.endsWith("/data.bin")) {
+        if (!bmSkipBytes(stream, compSize)) { readError = true; break; }
+        downloaded += compSize;
+        continue;
+      }
+      if ((compMethod != 0 && compMethod != 8) || uncompSize != DUMP_SIZE) {
+        if (!bmSkipBytes(stream, compSize)) { readError = true; break; }
+        downloaded += compSize;
+        continue;
+      }
+      int s0 = path.indexOf('/');
+      int s1 = s0 >= 0 ? path.indexOf('/', s0 + 1) : -1;
+      int s2 = s1 >= 0 ? path.indexOf('/', s1 + 1) : -1;
+      int s3 = s2 >= 0 ? path.indexOf('/', s2 + 1) : -1;
+      if (s0 < 0 || s1 < 0 || s2 < 0 || s3 < 0) {
+        if (!bmSkipBytes(stream, compSize)) { readError = true; break; }
+        downloaded += compSize;
+        continue;
+      }
+      String mat = path.substring(0, s0);
+      String typ = path.substring(s0 + 1, s1);
+      String col = path.substring(s1 + 1, s2);
+      String uid = path.substring(s2 + 1, s3);
+      mat.replace("\"", "\\"); typ.replace("\"", "\\");
+      col.replace("\"", "\\"); uid.replace("\"", "\\");
+
+      {
+        DisplayPauseGuard _dpg;
+        if (!firstCat) catF.print(",");
+        firstCat = false;
+        catF.print("{\"u\":\""); catF.print(uid);
+        catF.print("\",\"m\":\""); catF.print(mat);
+        catF.print("\",\"t\":\""); catF.print(typ);
+        catF.print("\",\"c\":\""); catF.print(col);
+        catF.print("\"}");
+        uint32_t offset = packSize;
+        if (!bmCopyStreamToPack(stream, packF, compSize, packSize, downloaded, readError, fatError)) {
+          /* handled below */
+        } else {
+          BmPackIdxRec rec;
+          memset(&rec, 0, sizeof(rec));
+          strncpy(rec.uid, uid.c_str(), sizeof(rec.uid) - 1);
+          rec.offset = offset;
+          rec.csize = compSize;
+          rec.usize = (uint16_t)uncompSize;
+          rec.method = (uint8_t)compMethod;
+          if (idxF.write((uint8_t*)&rec, sizeof(rec)) != sizeof(rec)) fatError = true;
+          else count++;
+        }
+      }
+      if (readError || fatError) break;
+      if (count % 50 == 0) yield();
+    }
+    { DisplayPauseGuard _dpg; catF.print("]"); catF.flush(); catF.close(); packF.flush(); packF.close(); idxF.flush(); idxF.close(); }
+    hc.end();
+  }
+
+  if (readError || fatError) {
+    { DisplayPauseGuard _dpg; FFat.remove(BM_CAT_PATH); FFat.remove(BM_PACK_PATH); FFat.remove(BM_PACK_IDX); }
+    res.error = fatError ? "FAT-Speicher voll" : "Download abgebrochen";
+    return false;
+  }
   bmCacheInvalidate();
-
-  // Done screen on display
-  bmProgressScreen("Done!", (String(count) + " files").c_str());
-  ledSet(0, 0, 40);
-
-  String resp = "{\"ok\":true,\"count\":" + String(count) + "}";
-  httpServer.send(200, "application/json", resp);
+  res.ok = true; res.count = count;
+  return true;
 }
+
+void apiBmSync() {
+  BmSyncResult res;
+  bool ok = bmFullSyncCatalog(true, res);
+  DynamicJsonDocument doc(256);
+  doc["ok"] = ok;
+  doc["count"] = res.count;
+  if (!ok) doc["error"] = res.error;
+  String out;
+  serializeJson(doc, out);
+  httpServer.send(ok ? 200 : 500, "application/json", out);
+}
+
+void apiBmSyncQuick() {
+  BmSyncResult res;
+  bool ok = bmQuickSyncCatalog(true, res);
+  DynamicJsonDocument doc(256);
+  doc["ok"] = ok;
+  doc["count"] = res.count;
+  if (!ok) doc["error"] = res.error;
+  String out;
+  serializeJson(doc, out);
+  httpServer.send(ok ? 200 : 500, "application/json", out);
+}
+
 void apiBmCatalog() {
   DisplayPauseGuard _dpg;
   if (!FFat.exists("/BM/catalog.json")) {
@@ -456,6 +708,29 @@ void apiBmFetch() {
     fail(400, "uid param required (min 4 hex chars)");
     return;
   }
+
+  // Offline first: extracted cache file or the compressed Full-Download pack.
+  String cachePath = "/BM/" + uid + ".bin";
+  bool haveCache = false;
+  {
+    File cf = FFat.open(cachePath, FILE_READ);
+    if (cf && cf.size() == DUMP_SIZE) haveCache = true;
+    if (cf) cf.close();
+  }
+  if (!haveCache && bmPackExtract(uid, cachePath)) {
+    bmIndexAdd(cachePath);
+    haveCache = true;
+  }
+  if (haveCache) {
+    resp["ok"] = true;
+    resp["path"] = cachePath;
+    resp["size"] = DUMP_SIZE;
+    String out;
+    serializeJson(resp, out);
+    httpServer.send(200, "application/json", out);
+    return;
+  }
+
   if (WiFi.status() != WL_CONNECTED) {
     fail(503, "WiFi not connected");
     return;
@@ -795,175 +1070,17 @@ void drawBmCatBrowser() {
   drawFooter(); lcdUpdate();
 }
 void bmOledSyncCatalogQuick() {
-  if (WiFi.status() != WL_CONNECTED) {
-    showStatus2("BambuMan Sync", "No WiFi!");
-    delay(2000);
-    enterBmCatBrowse(0);
-    return;
-  }
-
-  bmProgressScreen("1/3 Find ZIP...");
-  ledSet(0, 0, 80);
-
-  String zipUrl = bmFindZipUrl();
-  if (zipUrl.isEmpty()) {
-    showStatus2("BambuMan Sync", "ZIP not found");
+  BmSyncResult res;
+  if (!bmQuickSyncCatalog(true, res)) {
+    showStatus2("BambuMan Sync", res.error.c_str());
     delay(3000);
     enterBmCatBrowse(0);
     return;
   }
-
-  bmProgressScreen("2/3 Read catalog...");
-
-  // HEAD → file size
-  long fileSize = 0;
-  {
-    HTTPClient hc;
-    hc.begin(zipUrl);
-    hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
-    hc.sendRequest("HEAD");
-    fileSize = hc.getSize();
-    hc.end();
-  }
-  if (fileSize <= 0) {
-    showStatus2("BambuMan Sync", "HEAD failed");
-    delay(3000);
-    enterBmCatBrowse(0);
-    return;
-  }
-
-  // Fetch last 512 B, find EOCD
-  uint8_t tail[512] = {};
-  {
-    long ts = fileSize - 512;
-    HTTPClient hc;
-    hc.begin(zipUrl);
-    hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
-    hc.addHeader("Range", "bytes=" + String(ts) + "-");
-    hc.GET();
-    WiFiClient* s = hc.getStreamPtr();
-    int got = 0;
-    unsigned long t0 = millis();
-    while (got < 512 && millis() - t0 < 12000) {
-      int r = s->readBytes(tail + got, 512 - got);
-      if (r > 0) { got += r; t0 = millis(); }
-      else delay(10);
-    }
-    hc.end();
-    if (got < 22) {
-      showStatus2("BambuMan Sync", "Short tail");
-      delay(3000);
-      enterBmCatBrowse(0);
-      return;
-    }
-  }
-
-  long cd_offset = -1, cd_size = -1;
-  for (int i = 510; i >= 0; i--) {
-    if (tail[i] == 0x50 && tail[i+1] == 0x4B && tail[i+2] == 0x05 && tail[i+3] == 0x06) {
-      cd_size = (long)tail[i+12] | ((long)tail[i+13]<<8) | ((long)tail[i+14]<<16) | ((long)tail[i+15]<<24);
-      cd_offset = (long)tail[i+16] | ((long)tail[i+17]<<8) | ((long)tail[i+18]<<16) | ((long)tail[i+19]<<24);
-      break;
-    }
-  }
-  if (cd_offset < 0 || cd_size <= 0) {
-    showStatus2("BambuMan Sync", "EOCD not found");
-    delay(3000);
-    enterBmCatBrowse(0);
-    return;
-  }
-
-  bmProgressScreen("3/3 Writing...");
-  ledSet(255, 200, 0);
-
-  File outF;
-  {
-    DisplayPauseGuard _dpg;
-    if (!FFat.exists("/BM")) FFat.mkdir("/BM");
-    FFat.remove("/BM/catalog.json");
-    outF = FFat.open("/BM/catalog.json", "w");
-  }
-  if (!outF) {
-    showStatus2("BambuMan Sync", "FAT write fail");
-    delay(3000);
-    enterBmCatBrowse(0);
-    return;
-  }
-
-  int count = 0;
-  {
-    WiFiClientSecure wcs; wcs.setInsecure();
-    HTTPClient hc;
-    hc.begin(wcs, zipUrl);
-    hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
-    hc.addHeader("Range", "bytes=" + String(cd_offset) + "-" + String(cd_offset + cd_size - 1));
-    hc.setTimeout(90000);
-    int code = hc.GET();
-    if (code != 200 && code != 206) {
-      { DisplayPauseGuard _dpg; outF.close(); } hc.end();
-      showStatus2("BambuMan Sync", ("CD err " + String(code)).c_str());
-      delay(3000);
-      enterBmCatBrowse(0);
-      return;
-    }
-    WiFiClient* stream = hc.getStreamPtr();
-    uint8_t hdr[46], fname[280];
-    bool first = true;
-    long remaining = cd_size;
-    { DisplayPauseGuard _dpg; outF.print("["); }
-
-    while (remaining >= 46) {
-      if (!bmReadExact(stream, hdr, 46)) break;
-      remaining -= 46;
-      if (hdr[0] != 0x50 || hdr[1] != 0x4B || hdr[2] != 0x01 || hdr[3] != 0x02) break;
-      uint16_t fnLen = (uint16_t)hdr[28] | ((uint16_t)hdr[29] << 8);
-      uint16_t exLen = (uint16_t)hdr[30] | ((uint16_t)hdr[31] << 8);
-      uint16_t cmLen = (uint16_t)hdr[32] | ((uint16_t)hdr[33] << 8);
-
-      int fnRead = min((int)fnLen, 279);
-      if (!bmReadExact(stream, fname, fnRead)) break;
-      fname[fnRead] = 0;
-      remaining -= fnLen;
-      if (fnLen > fnRead) { bmSkipBytes(stream, fnLen - fnRead); remaining -= (fnLen - fnRead); }
-      if (exLen > 0) { bmSkipBytes(stream, exLen); remaining -= exLen; }
-      if (cmLen > 0) { bmSkipBytes(stream, cmLen); remaining -= cmLen; }
-
-      String path = String((char*)fname);
-      if (!path.endsWith("/data.bin")) continue;
-
-      int s0 = path.indexOf('/');
-      int s1 = s0 >= 0 ? path.indexOf('/', s0+1) : -1;
-      int s2 = s1 >= 0 ? path.indexOf('/', s1+1) : -1;
-      int s3 = s2 >= 0 ? path.indexOf('/', s2+1) : -1;
-      if (s0 < 0 || s1 < 0 || s2 < 0 || s3 < 0) continue;
-      String mat = path.substring(0, s0);
-      String typ = path.substring(s0+1, s1);
-      String col = path.substring(s1+1, s2);
-      String uid = path.substring(s2+1, s3);
-      if (uid.length() < 4 || uid.length() > 12) continue;
-      mat.replace("\"", "\\"); typ.replace("\"", "\\");
-      col.replace("\"", "\\"); uid.replace("\"", "\\");
-
-      {
-        DisplayPauseGuard _dpg;
-        if (!first) outF.print(","); first = false;
-        outF.print("{\"u\":\""); outF.print(uid);
-        outF.print("\",\"m\":\""); outF.print(mat);
-        outF.print("\",\"t\":\""); outF.print(typ);
-        outF.print("\",\"c\":\""); outF.print(col);
-        outF.print("\"}"); count++;
-      }
-      yield();
-    }
-    { DisplayPauseGuard _dpg; outF.print("]"); outF.close(); }
-    hc.end();
-  }
-
   bmCacheInvalidate();
   ledFlash(0, 255, 0, 3);
-  bmProgressScreen("Done!", (String(count) + " entries").c_str());
+  bmProgressScreen("Done!", (String(res.count) + " entries").c_str());
   ledSet(0, 0, 40);
-
   unsigned long t0 = millis();
   while (millis() - t0 < 10000) {
     httpServer.handleClient();
@@ -973,238 +1090,17 @@ void bmOledSyncCatalogQuick() {
   enterBmCatBrowse(0);
 }
 void bmOledSyncCatalog() {
-  if (WiFi.status() != WL_CONNECTED) {
-    showStatus2("BambuMan Sync", "No WiFi!");
-    delay(2000);
-    enterBmCatBrowse(0);
-    return;
-  }
-
-  // Step 1 – find ZIP URL
-  bmProgressScreen("1/4 Find ZIP...");
-  ledSet(0, 0, 80);
-
-  String zipUrl = bmFindZipUrl();
-  if (zipUrl.isEmpty()) {
-    showStatus2("BambuMan Sync", "ZIP not found");
+  BmSyncResult res;
+  if (!bmFullSyncCatalog(true, res)) {
+    showStatus2("BambuMan Sync", res.error.c_str());
     delay(3000);
     enterBmCatBrowse(0);
     return;
   }
-
-  // Step 2 – HEAD → file size
-  bmProgressScreen("2/4 Getting size...");
-  long fileSize = 0;
-  {
-    HTTPClient hc;
-    hc.begin(zipUrl);
-    hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
-    hc.sendRequest("HEAD");
-    fileSize = hc.getSize();
-    hc.end();
-  }
-  if (fileSize <= 0) {
-    showStatus2("BambuMan Sync", "HEAD failed");
-    delay(3000);
-    enterBmCatBrowse(0);
-    return;
-  }
-
-  // Step 3 – download full ZIP and extract
-  bmProgressScreen("3/4 Download & extract...");
-  ledSet(255, 200, 0);
-
-  // Ensure fresh catalog
-
-  // Open catalog.json for writing
-  File catF;
-  {
-    DisplayPauseGuard _dpg;
-    if (!FFat.exists("/BM")) FFat.mkdir("/BM");
-    FFat.remove("/BM/catalog.json");
-    catF = FFat.open("/BM/catalog.json", "w");
-  }
-  if (!catF) {
-    showStatus2("BambuMan Sync", "FAT write fail");
-    delay(3000);
-    enterBmCatBrowse(0);
-    return;
-  }
-  { DisplayPauseGuard _dpg; catF.print("["); }
-
-  int count = 0;
-  bool firstCat = true;
-  long downloaded = 0;
-  unsigned long lastDraw = 0;
-
-  WiFiClientSecure wcs;
-  wcs.setInsecure();
-  HTTPClient hc;
-  hc.begin(wcs, zipUrl);
-  hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
-  int code = hc.GET();
-  if (code != 200) {
-    { DisplayPauseGuard _dpg; catF.print("]"); catF.close(); }
-    hc.end();
-    char err[20];
-    snprintf(err, sizeof(err), "HTTP %d", code);
-    showStatus2("BambuMan Sync", err);
-    delay(3000);
-    enterBmCatBrowse(0);
-    return;
-  }
-
-  WiFiClient* stream = hc.getStreamPtr();
-  uint8_t lhdr[30];
-  uint8_t fname[280];
-
-  while (true) {
-    // Read local file header signature (4 bytes)
-    uint32_t sig = 0;
-    if (!bmReadExact(stream, (uint8_t*)&sig, 4)) break;
-    if (sig != 0x04034b50) {
-      // Central directory or end of archive – stop processing local entries
-      break;
-    }
-    downloaded += 4;
-
-    // Read rest of local header (26 bytes after signature)
-    if (!bmReadExact(stream, lhdr, 26)) break;
-    downloaded += 26;
-
-    uint16_t compMethod = lhdr[4] | ((uint16_t)lhdr[5] << 8);
-    uint32_t compSize   = (uint32_t)lhdr[14] | ((uint32_t)lhdr[15] << 8)
-                        | ((uint32_t)lhdr[16] << 16) | ((uint32_t)lhdr[17] << 24);
-    uint32_t uncompSize = (uint32_t)lhdr[18] | ((uint32_t)lhdr[19] << 8)
-                        | ((uint32_t)lhdr[20] << 16) | ((uint32_t)lhdr[21] << 24);
-    uint16_t fnLen = lhdr[22] | ((uint16_t)lhdr[23] << 8);
-    uint16_t exLen = lhdr[24] | ((uint16_t)lhdr[25] << 8);
-
-    // Read filename
-    int fnRead = min((int)fnLen, 279);
-    if (!bmReadExact(stream, fname, fnRead)) break;
-    fname[fnRead] = 0;
-    downloaded += fnLen;
-    if (fnLen > fnRead) {
-      bmSkipBytes(stream, fnLen - fnRead);
-      downloaded += (fnLen - fnRead);
-    }
-
-    // Skip extra field
-    if (exLen > 0) {
-      bmSkipBytes(stream, exLen);
-      downloaded += exLen;
-    }
-
-    String path = String((char*)fname);
-
-    // Progress update
-    if (millis() - lastDraw > 500) {
-      lastDraw = millis();
-      int pct = fileSize > 0 ? (int)(downloaded * 100LL / fileSize) : 0;
-      bmProgressScreen("3/4 Extracting...", (String(count) + " files").c_str(), pct);
-      yield();
-    }
-
-    // Process data.bin files only
-    if (!path.endsWith("/data.bin")) {
-      // Skip file data
-      if (compMethod == 0) {
-        bmSkipBytes(stream, compSize);
-        downloaded += compSize;
-      } else {
-        bmSkipBytes(stream, compSize);
-        downloaded += compSize;
-      }
-      continue;
-    }
-
-    // Parse path components: Mat/Type/Color/UID/data.bin
-    int s0 = path.indexOf('/');
-    int s1 = s0 >= 0 ? path.indexOf('/', s0 + 1) : -1;
-    int s2 = s1 >= 0 ? path.indexOf('/', s1 + 1) : -1;
-    int s3 = s2 >= 0 ? path.indexOf('/', s2 + 1) : -1;
-    if (s0 < 0 || s1 < 0 || s2 < 0 || s3 < 0) {
-      bmSkipBytes(stream, compSize);
-      downloaded += compSize;
-      continue;
-    }
-    String mat = path.substring(0, s0);
-    String typ = path.substring(s0 + 1, s1);
-    String col = path.substring(s1 + 1, s2);
-    String uid = path.substring(s2 + 1, s3);
-
-    // Sanitize for JSON
-    mat.replace("\"", "\\"); typ.replace("\"", "\\");
-    col.replace("\"", "\\"); uid.replace("\"", "\\");
-
-    {
-    DisplayPauseGuard _dpg;
-    // Write to catalog.json
-    if (!firstCat) catF.print(",");
-    firstCat = false;
-    catF.print("{\"u\":\"");
-    catF.print(uid);
-    catF.print("\",\"m\":\"");
-    catF.print(mat);
-    catF.print("\",\"t\":\"");
-    catF.print(typ);
-    catF.print("\",\"c\":\"");
-    catF.print(col);
-    catF.print("\"}");
-
-    // Build directory: /Mat/Type/Color/
-    String dir = "/" + mat;
-    if (!FFat.exists(dir)) FFat.mkdir(dir);
-    dir += "/" + typ;
-    if (!FFat.exists(dir)) FFat.mkdir(dir);
-    dir += "/" + col;
-    if (!FFat.exists(dir)) FFat.mkdir(dir);
-
-    // Save data.bin as UID.bin
-    String filePath = dir + "/" + uid + ".bin";
-    File outF = FFat.open(filePath, "w");
-    if (outF) {
-      bool ok = false;
-      if (compMethod == 0 && compSize == DUMP_SIZE) {
-        uint8_t buf[256];
-        long remain = compSize;
-        ok = true;
-        while (remain > 0) {
-          int chunk = min((long)sizeof(buf), remain);
-          if (!bmReadExact(stream, buf, chunk)) { ok = false; break; }
-          outF.write(buf, chunk);
-          remain -= chunk;
-          downloaded += chunk;
-        }
-      } else if (compMethod == 8) {
-        ok = bmInflateToFile(stream, compSize, uncompSize, outF);
-        downloaded += compSize;
-      } else {
-        bmSkipBytes(stream, compSize);
-        downloaded += compSize;
-      }
-      outF.close();
-      if (ok) count++;
-      else FFat.remove(filePath);
-    } else {
-      bmSkipBytes(stream, compSize);
-      downloaded += compSize;
-    }
-    }
-  }
-
-  { DisplayPauseGuard _dpg; catF.print("]"); catF.flush(); catF.close(); }
-  hc.end();
-
-  DBGF("[BM] sync done: %d files\n", count);
-  bmCacheInvalidate();
-
-  // Success screen
+  DBGF("[BM] sync done: %d files\n", res.count);
   ledFlash(0, 255, 0, 3);
-  bmProgressScreen("Done!", (String(count) + " files").c_str());
+  bmProgressScreen("Done!", (String(res.count) + " files").c_str());
   ledSet(0, 0, 40);
-
   unsigned long t0 = millis();
   while (millis() - t0 < 10000) {
     httpServer.handleClient();
@@ -1214,9 +1110,26 @@ void bmOledSyncCatalog() {
   enterBmCatBrowse(0);
 }
 String bmCatFetchUid(const String& uid) {
-  showStatus2("BambuMan", ("Fetching " + uid).c_str());
   DBGF("[BM]  Catalog fetch uid=%s\n", uid.c_str());
-
+  // Offline first: already extracted cache or compressed full-download pack.
+  String cachePath = "/BM/" + uid + ".bin";
+  bool haveCache = false;
+  {
+    DisplayPauseGuard _dpg;
+    File cf = FFat.open(cachePath, FILE_READ);
+    if (cf && cf.size() == DUMP_SIZE) haveCache = true;
+    if (cf) cf.close();
+  }
+  if (haveCache) {
+    DBGF("[BM]  local cache hit %s\n", cachePath.c_str());
+    return cachePath;
+  }
+  if (bmPackExtract(uid, cachePath)) {
+    bmIndexAdd(cachePath);
+    DBGF("[BM]  offline pack hit %s\n", cachePath.c_str());
+    return cachePath;
+  }
+  showStatus2("BambuMan", ("Fetching " + uid).c_str());
 
   String url = "https://bambuman.ee/dl/tags/" + uid + "/data.bin";
   WiFiClientSecure wcs;
