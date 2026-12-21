@@ -74,7 +74,7 @@ void drawFatBrowser() {
     uiRow(LIST_X, delY, LIST_BTN_W, LIST_BTN_H, "DELETE EMPTY FOLDER", false, false, true);
   }
   if (total > 0) drawScrollbar(scroll, total, LIST_ROW_Y0, LIST_MAX_VIS * LIST_ROW_H);
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 void apiWriteTag() {
   DBGLN("[HTTP]  POST /api/writetag");
@@ -119,6 +119,7 @@ void drawWriteScreen(const char* phase, int sectDone, int sectTotal) {
   drawProgressBar(pct, "Write Tag", info);
 }
 static void writeProgressCbFn(int done, int total) {
+  if (displayIsPaused()) return;  // keep display quiet during card write
   drawWriteScreen(g_webWrite ? "Web: writing..." : "writing...", done, total);
 }
 static String fatLastSeg(const char* fp) {
@@ -220,7 +221,7 @@ void enterWriteTag() {
   lcd.setTextColor(COL_MUTED, COL_BG);
   lcd.drawString("Write a dump to MIFARE or create an NTAG tag", LCD_WIDTH / 2, 84);
   drawWriteMenuButtons();
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 
   unsigned long t0 = millis();
   while (millis() - t0 < 15000) {
@@ -385,7 +386,7 @@ static void pickRedrawList(const char* title, int scrollPx) {
     lcd.fillRoundRect(PICK_SCROLL_X, PICK_ROW_Y0, PICK_SCROLL_W, PICK_ROWS_H, 5, COL_BAR);
     lcd.fillRoundRect(PICK_SCROLL_X, thumbY, PICK_SCROLL_W, thumbH, 5, COL_ACC);
   }
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 
 // ---- On-screen keyboard for the material search ----
@@ -421,7 +422,7 @@ static void kbDrawQuery() {
     lcd.setTextColor(COL_MUTED, COL_BAR);
     lcd.drawString("Type to search...", LIST_X + 16, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
   }
-  lcd.display();
+  lcdUpdate();
 }
 static void kbDrawAll() {
   g_navTab = 3;
@@ -444,7 +445,7 @@ static void kbDrawAll() {
     uint8_t style = (kbBottomC[i] == KB_OK) ? UI_BTN_PRIMARY : UI_BTN_CARD;
     uiButton(kbBottomX[i], by, kbBottomW[i], 46, kbBottomL[i], style);
   }
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 static int kbHitKey(int tx, int ty) {
   for (int r = 0; r < 4; r++) {

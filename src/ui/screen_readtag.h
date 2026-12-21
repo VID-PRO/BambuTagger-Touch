@@ -107,7 +107,7 @@ void drawTagInfo(const TagInfo* t, int) {
   char st[48];
   snprintf(st, sizeof(st), "Tag read · %s %s", t->filamentType, t->detailedType);
   uiSetStatus(st, COL_ACC);
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 
 void enterReadTag() {

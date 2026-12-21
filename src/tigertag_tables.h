@@ -10,6 +10,16 @@ struct TigerTagEntry { uint32_t id; const char* label; };
 struct TigerTagMat   { uint32_t id; const char* label; const char* matType; const char* filledType; };
 struct TigerTagDiam  { uint8_t id; float mm; };
 struct TigerTagUnit  { uint8_t id; const char* label; const char* type; };
+struct TigerTagVersion { uint32_t id; const char* version; const char* name; const char* tag; const char* publicKey; };
+
+// Protocol versions and public keys for offline signature verification (id_version.json)
+static const TigerTagVersion ttVersions[] = {
+  {0, "0.0", "RFID Empty", "TIGER_TAG_UNINITIALIZED", ""},
+  {1542820452, "1.0", "TigerTag", "TIGER_TAG_V1.0", "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwtX8JRYMoAXTbkU7EXJYKX7g4Mf0\nZ3WUuuGzlfyiEiS5UseXT6l1t1ZbMgzsg5IVA0TB7+/w6eyTlgnz/HXONw==\n-----END PUBLIC KEY-----"},
+  {1816240865, "1.0", "TigerTag Init", "TIGER_TAG_INIT", "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwtX8JRYMoAXTbkU7EXJYKX7g4Mf0\nZ3WUuuGzlfyiEiS5UseXT6l1t1ZbMgzsg5IVA0TB7+/w6eyTlgnz/HXONw==\n-----END PUBLIC KEY-----"},
+  {3155151767, "1.0", "TigerTag+", "TIGER_TAG_PLUS_V1.0", "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwtX8JRYMoAXTbkU7EXJYKX7g4Mf0\nZ3WUuuGzlfyiEiS5UseXT6l1t1ZbMgzsg5IVA0TB7+/w6eyTlgnz/HXONw==\n-----END PUBLIC KEY-----"},
+};
+static constexpr int ttVersionsCount = static_cast<int>(sizeof(ttVersions) / sizeof(ttVersions[0]));
 
 // Materials (id_material.json)
 static const TigerTagMat ttMaterials[] = {

@@ -64,6 +64,7 @@ export interface TagInfo {
   tagSource: TagSource | string;
   tagUrl?: string;
   // TigerTag extended fields (TigerTag RFID Guide v2.x)
+  signatureStatus?: string;
   tagKind?: string;
   productId?: number;
   idType?: number;
@@ -84,6 +85,16 @@ export interface TagInfo {
   customMessage?: string;
 }
 
+export interface TigerTagRuntimeStatus {
+  syncing: boolean;
+  state: number;
+  message: string;
+  loadedMask: number;
+  loaded: Record<string, boolean>;
+  counts: Record<string, number>;
+  total: Record<string, number>;
+}
+
 export interface StatusResponse {
   meta: DeviceInfo;
   network: NetworkInfo;
@@ -92,6 +103,7 @@ export interface StatusResponse {
   lastTag: TagInfo;
   githubTokenSet: boolean;
   wifiPassSet: boolean;
+  tigertag?: TigerTagRuntimeStatus;
 }
 
 export interface ConfigResponse {

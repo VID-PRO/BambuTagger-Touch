@@ -4,6 +4,7 @@ import {
   formatTigerTagDate,
   formatTigerTagProductId,
   formatTransmissionDistance,
+  signatureStatusLabel,
   tagSourceLabel,
 } from '../lib/format';
 import type { TagInfo } from '../lib/types';
@@ -49,6 +50,9 @@ export function TagDetails({ tag }: { tag: TagInfo }) {
             <MetaRow label="Tag-Quelle" value={kindLabel} />
             {isTigerTag && productIdLabel && <MetaRow label="Produkt-ID" value={productIdLabel} mono />}
             {isTigerTag && tag.typeLabel && <MetaRow label="Tag-Typ" value={tag.typeLabel} />}
+            {isTigerTag && tag.signatureStatus && (
+              <MetaRow label="Signatur" value={signatureStatusLabel(tag.signatureStatus)} />
+            )}
             <MetaRow label="Material" value={tag.filamentType || '—'} />
             <MetaRow label="Typ" value={tag.detailedType || '—'} />
             <MetaRow label="Variante" value={tag.variantId || '—'} />

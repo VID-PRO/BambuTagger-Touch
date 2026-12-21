@@ -437,7 +437,7 @@ void drawGhBrowser() {
     lcd.setTextColor(COL_MUTED, COL_BG);
     lcd.drawString("Folder is empty", LCD_WIDTH / 2, 210);
     drawScrollbar(ghScroll, totalRows, LIST_ROW_Y0, LIST_MAX_VIS * LIST_ROW_H);
-    drawFooter(); lcd.display();
+    drawFooter(); lcdUpdate();
     return;
   }
 
@@ -465,7 +465,7 @@ void drawGhBrowser() {
     uiRow(LIST_X, y, LIST_BTN_W, LIST_BTN_H, label.c_str(), sel, mutedRow, false);
   }
   drawScrollbar(ghScroll, totalRows, LIST_ROW_Y0, LIST_MAX_VIS * LIST_ROW_H);
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 void enterGhBrowse(const String& repoPath, bool push) {
   DBGF("[GH]  enterGhBrowse path='%s' push=%d\n", repoPath.c_str(), push);
@@ -539,7 +539,7 @@ static void processGhBrowseTap() {
   lcd.setFont(&fonts::FreeSans9pt7b);
   lcd.setTextColor(COL_MUTED, COL_BAR);
   lcd.drawString("Saving to local FAT storage...", LCD_WIDTH / 2, 214);
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
   bool ok = ghSaveFile(rawUrl, localName);
   if (ok) {
     ledFlash(0, 255, 0, 3);

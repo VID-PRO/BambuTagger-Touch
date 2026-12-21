@@ -65,7 +65,7 @@ static void bmProgressScreen(const char* line1, const char* line2 = nullptr, int
   } else {
     lcd.drawString(line1 ? line1 : "", LCD_WIDTH / 2, 206);
   }
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 struct BmCacheL0E { char mat[32]; };
 struct BmCacheL1E { char mat[32]; char type[32]; };
@@ -778,7 +778,7 @@ void drawBmCatBrowser() {
   }
   int scrollH = visRows * LIST_ROW_H;
   drawScrollbar(bmCatScroll, totalRows, listY0, scrollH);
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 void bmOledSyncCatalogQuick() {
   if (WiFi.status() != WL_CONNECTED) {

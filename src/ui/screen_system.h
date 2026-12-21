@@ -74,5 +74,5 @@ void enterWifiInfo() {
   lcd.drawString("Removes all tag dumps from the FAT storage", LCD_WIDTH / 2, 300);
   uiButton(SYS_DEL_BTN_X, SYS_DEL_BTN_Y, SYS_DEL_BTN_W, SYS_DEL_BTN_H, "Delete All Tags", UI_BTN_DANGER);
 
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }

@@ -138,7 +138,8 @@ export class MockBackend implements Backend {
     dryTime: 8,
     filamentLength: 330,
     tagSource: 'tigertag',
-    tagKind: 'TigerTag+',
+    tagKind: 'TigerTag+ Certified',
+    signatureStatus: 'valid',
     productId: 0x00001234,
     idType: 142,
     typeLabel: 'Filament',
@@ -418,6 +419,11 @@ export class MockBackend implements Backend {
       onProgress?.(Math.round((i / steps) * 100));
     }
     return { size: file.size };
+  }
+
+  async syncTigerTag() {
+    await sleep(400);
+    return { ok: true, syncing: false, message: 'TigerTag tables are up to date' };
   }
 
   async reboot() {

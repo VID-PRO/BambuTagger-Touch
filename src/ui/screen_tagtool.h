@@ -41,7 +41,7 @@ static bool pickColor(uint8_t& r, uint8_t& g, uint8_t& b) {
     lcd.setTextDatum(MC_DATUM);
     lcd.setTextColor(COL_MUTED, COL_BG);
     lcd.drawString("Tap a colour swatch to continue", LCD_WIDTH / 2, 372);
-    drawFooter(); lcd.display();
+    drawFooter(); lcdUpdate();
 
     unsigned long t0 = millis();
     int tx = -1, ty = -1;
@@ -96,7 +96,7 @@ static bool pickTemp(uint16_t& tMin, uint16_t& tMax) {
       int y = y0 + row * (bh + gapY);
       uiButton(x, y, bw, bh, tempLabels[i], (i == sel) ? UI_BTN_SELECTED : UI_BTN_CARD);
     }
-    drawFooter(); lcd.display();
+    drawFooter(); lcdUpdate();
 
     unsigned long t0 = millis();
     int tx = -1, ty = -1;
@@ -130,6 +130,7 @@ static bool toolAuthSector0(const uint8_t uid4[4]) {
       || tryAuth(3, &mDef, false) || tryAuth(3, &mDef, true);
 }
 static bool toolReadBlock0(const uint8_t uid4[4], uint8_t out[16]) {
+  DisplayPauseGuard _dpg;
   if (!toolAuthSector0(uid4)) return false;
   uint8_t blk[18]; uint8_t sz = 18;
   if (rfid.MIFARE_Read(0, blk, &sz) != MFRC522::STATUS_OK) return false;
@@ -137,6 +138,7 @@ static bool toolReadBlock0(const uint8_t uid4[4], uint8_t out[16]) {
   return true;
 }
 static uint8_t toolReadBlock0AC(const uint8_t uid4[4]) {
+  DisplayPauseGuard _dpg;
   if (!toolAuthSector0(uid4)) return 0xFF;
   uint8_t tr[18]; uint8_t sz = 18;
   if (rfid.MIFARE_Read(3, tr, &sz) != MFRC522::STATUS_OK) return 0xFF;

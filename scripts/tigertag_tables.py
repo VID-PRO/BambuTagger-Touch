@@ -71,6 +71,7 @@ def main() -> None:
     diameters = sorted(load("id_diameter.json"), key=lambda x: int(x["id"]))
     units = sorted(load("id_measure_unit.json"), key=lambda x: int(x["id"]))
     types = sorted(load("id_type.json"), key=lambda x: int(x["id"]))
+    versions = sorted(load("id_version.json"), key=lambda x: int(x["id"]))
 
     parts: list[str] = [
         "#pragma once",
@@ -85,6 +86,17 @@ def main() -> None:
         "struct TigerTagMat   { uint32_t id; const char* label; const char* matType; const char* filledType; };",
         "struct TigerTagDiam  { uint8_t id; float mm; };",
         "struct TigerTagUnit  { uint8_t id; const char* label; const char* type; };",
+        "struct TigerTagVersion { uint32_t id; const char* version; const char* name; const char* tag; const char* publicKey; };",
+        "",
+        "// Protocol versions and public keys for offline signature verification (id_version.json)",
+        render_array(
+            "TigerTagVersion",
+            "ttVersions",
+            [
+                f"{{{int(v['id'])}, {cstr(v.get('version'))}, {cstr(v.get('name'))}, {cstr(v.get('tag'))}, {cstr(v.get('public_key'))}}}"
+                for v in versions
+            ],
+        ),
         "",
         "// Materials (id_material.json)",
         render_array(

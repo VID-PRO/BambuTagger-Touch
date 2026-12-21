@@ -110,6 +110,18 @@ public:
 };
 LGFX lcd;
 
+// Pause screen updates while NFC tag read/write accesses run on the RC522.
+// Nested-safe: DisplayPauseGuard may be used in calling and helper functions.
+static volatile int g_displayPauseDepth = 0;
+static inline bool displayIsPaused() { return g_displayPauseDepth > 0; }
+static inline void displayPause() { g_displayPauseDepth++; }
+static inline void displayResume() { if (g_displayPauseDepth > 0) g_displayPauseDepth--; }
+struct DisplayPauseGuard {
+  DisplayPauseGuard() { displayPause(); }
+  ~DisplayPauseGuard() { displayResume(); }
+};
+static inline void lcdUpdate() { if (!displayIsPaused()) lcd.display(); }
+
 // ── Debug output ──────────────────────────────────────────────
 #if DEBUG_SERIAL
 #define DBG(...) Serial.print(__VA_ARGS__)
@@ -134,6 +146,7 @@ LGFX lcd;
 #include "mbedtls/md.h"
 #include <vector>
 #include "web_assets.h"
+#include "tigertag_runtime.h"
 
 // ──────────────────────────────────────────────────────────────
 //  Pin definitions
@@ -199,7 +212,8 @@ struct TagInfo {
   uint16_t remainingWeight;     // Measure Available (+76), converted to measureUnit
   char     measureUnit[8];      // converted unit: "g" or "ml"
   char     customMessage[29];   // 28-byte UTF-8 custom message (+48), NUL-terminated
-  char     tagKind[16];         // "TigerTag" or "TigerTag+" (only for tagSource == TAG_SRC_TIGERTAG)
+  char     tagKind[24];         // TigerTag / TigerTag+ / TigerTag+ Certified
+  uint8_t  ttSigStatus;         // TT_SIG_NONE / TT_SIG_VALID / TT_SIG_INVALID / TT_SIG_UNVERIFIED
   uint8_t raw[MIFARE_BLOCKS][BYTES_PER_BLOCK];
   TagSource tagSource;    // which format was decoded
   char tagUrl[128];       // URL for SpoolEase tags (others: empty)
@@ -459,6 +473,7 @@ static bool touchGet(int* tx, int* ty);
 //  RFID operations
 // ──────────────────────────────────────────────────────────────
 static bool tryAuth(int blockAddr, MFRC522::MIFARE_Key* key, bool useKeyA) {
+  DisplayPauseGuard _dpg;
   uint8_t cmd = useKeyA ? MFRC522::PICC_CMD_MF_AUTH_KEY_A
                         : MFRC522::PICC_CMD_MF_AUTH_KEY_B;
   bool ok = rfid.PCD_Authenticate(cmd, blockAddr, key, &rfid.uid) == MFRC522::STATUS_OK;
@@ -482,6 +497,7 @@ static bool tryAuth(int blockAddr, MFRC522::MIFARE_Key* key, bool useKeyA) {
    the default 0xFF…FF key for blank/overwritten sectors.
    Returns true if at least the first data sector was readable. */
 bool rfidReadBambuTag(TagInfo* t) {
+  DisplayPauseGuard _dpg;
   memset(t, 0, sizeof(TagInfo));
   t->valid = false;
 
@@ -562,46 +578,39 @@ bool rfidReadBambuTag(TagInfo* t) {
 
 // ── Lookup helpers ─────────────────────────────────────────────
 static const char* ttLookupMaterialLabel(uint16_t id) {
-  for (int i = 0; i < ttMaterialsCount; i++)
-    if ((uint32_t)ttMaterials[i].id == id) return ttMaterials[i].label;
-  return "?";
+  const char* r = ttDbMaterialLabel(id);
+  return r ? r : "?";
 }
 static const char* ttLookupMaterialType(uint16_t id) {
-  for (int i = 0; i < ttMaterialsCount; i++)
-    if ((uint32_t)ttMaterials[i].id == id) return ttMaterials[i].matType;
-  return "";
+  const char* r = ttDbMaterialType(id);
+  return r ? r : "";
 }
 static const char* ttLookupFilledType(uint16_t id) {
-  for (int i = 0; i < ttMaterialsCount; i++)
-    if ((uint32_t)ttMaterials[i].id == id) return ttMaterials[i].filledType;
-  return "";
+  const char* r = ttDbMaterialFilled(id);
+  return r ? r : "";
 }
 static const char* ttLookupBrand(uint16_t id) {
-  for (int i = 0; i < ttBrandsCount; i++)
-    if ((uint32_t)ttBrands[i].id == id) return ttBrands[i].label;
-  return "?";
+  const char* r = ttDbBrand(id);
+  return r ? r : "?";
 }
 static const char* ttLookupAspect(uint8_t id) {
-  for (int i = 0; i < ttAspectsCount; i++)
-    if ((uint8_t)ttAspects[i].id == id) return ttAspects[i].label;
-  return "";
+  const char* r = ttDbAspect(id);
+  return r ? r : "";
 }
 static float ttLookupDiameter(uint8_t id) {
-  for (int i = 0; i < ttDiametersCount; i++)
-    if (ttDiameters[i].id == id) return ttDiameters[i].mm;
-  return 1.75f;
+  bool found = false;
+  float mm = ttDbDiameter(id, &found);
+  return found ? mm : 1.75f;
 }
 static const char* ttLookupTypeLabel(uint8_t id) {
-  for (int i = 0; i < ttTypesCount; i++)
-    if ((uint8_t)ttTypes[i].id == id) return ttTypes[i].label;
-  return "";
+  const char* r = ttDbTypeLabel(id);
+  return r ? r : "";
 }
 // Convert a raw TigerTag measure value with its ID Unit to a base unit:
 // weights -> grams, volumes -> millilitres. Unknown/unset units default to g.
 static float ttConvertMeasure(uint32_t raw, uint8_t unitId, char* unitOut, size_t unitOutSize) {
-  const char* label = "";
-  for (int i = 0; i < ttUnitsCount; i++)
-    if ((uint8_t)ttUnits[i].id == unitId) { label = ttUnits[i].label; break; }
+  const char* label = ttDbUnitLabel(unitId);
+  if (!label) label = "";
   float v = (float)raw;
   const char* out = "g";
   if (strcmp(label, "mg") == 0)      { v /= 1000.0f; out = "g"; }
@@ -821,8 +830,22 @@ static bool tryParseTigerTag(const uint8_t* buf, int nPages, TagInfo* t) {
   t->productId = productId;
   t->ttIdType  = idType;
   t->twinTimestamp = twinTs;
-  snprintf(t->tagKind, sizeof(t->tagKind), "%s",
-           productId == 0xFFFFFFFFUL ? "TigerTag" : "TigerTag+");
+  // Offline ECDSA-P256 verification: SHA-256(UID7 || ID TigerTag || ID Product)
+  // against the 64-byte r||s signature in pages 0x18-0x27 (+80..+143).
+  uint8_t sigStatus = TT_SIG_UNVERIFIED;
+  if (udLen >= 144) {
+    uint8_t uid7[7] = {
+      buf[0], buf[1], buf[2],         // page 0x00 bytes 0-2
+      buf[4], buf[5], buf[6], buf[7]  // page 0x01 bytes 0-3
+    };
+    sigStatus = ttVerifySignature(uid7, tagId, productId, ud + 80);
+  }
+  t->ttSigStatus = sigStatus;
+  if (productId == 0xFFFFFFFFUL)
+    snprintf(t->tagKind, sizeof(t->tagKind), "%s", "TigerTag");
+  else
+    snprintf(t->tagKind, sizeof(t->tagKind), "%s",
+             sigStatus == TT_SIG_VALID ? "TigerTag+ Certified" : "TigerTag+");
   t->customMessage[0] = '\0';
   if (udLen >= 76) copyUtf8Field(t->customMessage, sizeof(t->customMessage), ud + 48, 28);
 
@@ -957,6 +980,7 @@ static bool tryParseOpenTag3D(const NdefRecord* recs, int nRecs, TagInfo* t) {
 
 // ── Unified NTAG reader (card already selected by caller) ──────
 static bool rfidReadNTAGTag(TagInfo* t) {
+  DisplayPauseGuard _dpg;
   static uint8_t ntagBuf[NTAG_MAX_PAGES * 4];
   memset(ntagBuf, 0, sizeof(ntagBuf));
   int nPages = 0;
@@ -996,6 +1020,7 @@ static bool rfidReadNTAGTag(TagInfo* t) {
 
 // ── Dispatch: detect card type, route to correct reader ───────
 static bool rfidDetectAndReadTag(TagInfo* t) {
+  DisplayPauseGuard _dpg;
   memset(t, 0, sizeof(TagInfo));
   t->valid = false;
 
@@ -1031,6 +1056,7 @@ static bool rfidDetectAndReadTag(TagInfo* t) {
 // ── NTAG (Ultralight) page writer for TigerTag / OpenSpool ──────
 // Writes pages 3..nPages-1 using MIFARE_Ultralight_Write,
 static bool rfidWriteNTAGPages(const uint8_t* pageData, int nPages) {
+  DisplayPauseGuard _dpg;
   for (int page = 3; page < nPages; page++) {
     byte buf[4];
     memcpy(buf, pageData + page * 4, 4);
@@ -1202,6 +1228,7 @@ static void buildOpenTag3D(const char* matType, const char* brand,
    Returns true if the card acknowledges both (Gen1A detected).
    Safe to call on any card; a normal card will NAK/ignore → returns false. */
 static bool gen1aUnlock() {
+  DisplayPauseGuard _dpg;
   rfid.PCD_StopCrypto1();
 
   // Step 1 — 0x40 with 7-bit frame, no CRC
@@ -1239,6 +1266,7 @@ static bool gen1aWriteBlock(uint8_t blockAddr, const uint8_t* data16) {
    it back to IDLE/HALT state.  Halts, waits briefly, then re-polls.
    Returns true if the card is back in ACTIVE state with a valid UID. */
 static bool rfidReSelect() {
+  DisplayPauseGuard _dpg;
   // After PICC_HaltA() the card enters ISO14443A HALT state and only wakes
   // via WUPA (0x52), but PICC_IsNewCardPresent() sends REQA (0x26) which the
   // halted card ignores.  Cycling the RF field is the most reliable fix: it
@@ -1286,6 +1314,7 @@ static bool rfidRawCmd(const uint8_t* cmd, uint8_t cmdLen,
    Command: CLA=90 INS=F0 P1=CC P2=CC Lc=10 <16-byte block 0>
    Returns true only if the card responds with status bytes 90 00. */
 static bool gen3WriteBlock0(const uint8_t* block0) {
+  DisplayPauseGuard _dpg;
   uint8_t cmd[21];
   cmd[0] = 0x90; cmd[1] = 0xF0; cmd[2] = 0xCC; cmd[3] = 0xCC; cmd[4] = 0x10;
   memcpy(cmd + 5, block0, 16);
@@ -1309,6 +1338,7 @@ static const uint8_t GEN4_PW[4] = { 0x00, 0x00, 0x00, 0x00 };
    Genuine Gen4 response: 00 00 00 02 AA.
    Returns true if Gen4 detected. */
 static bool gen4Detect() {
+  DisplayPauseGuard _dpg;
   uint8_t cmd[6];
   cmd[0] = 0xCF;  memcpy(cmd + 1, GEN4_PW, 4);  cmd[5] = 0xCC;
   uint8_t resp[12]; uint8_t respLen = sizeof(resp);
@@ -1361,6 +1391,7 @@ static bool gen4WriteBlock(uint8_t blockAddr, const uint8_t* data16) {
 /* Read the 20-byte GTU config block from a Gen4 card (CF <pw> C6).
    Returns true and fills cfg[20] on success. */
 static bool gen4ReadConfig(uint8_t cfg[20]) {
+  DisplayPauseGuard _dpg;
   uint8_t cmd[6];
   cmd[0] = 0xCF;  memcpy(cmd + 1, GEN4_PW, 4);  cmd[5] = 0xC6;
   uint8_t resp[24]; uint8_t respLen = sizeof(resp);
@@ -1373,6 +1404,7 @@ static bool gen4ReadConfig(uint8_t cfg[20]) {
 /* Write the 20-byte GTU config block to a Gen4 card (CF <pw> F0 <cfg>).
    Returns true on success. */
 static bool gen4WriteConfig(const uint8_t cfg[20]) {
+  DisplayPauseGuard _dpg;
   uint8_t cmd[26];
   cmd[0] = 0xCF;  memcpy(cmd + 1, GEN4_PW, 4);  cmd[5] = 0xF0;
   memcpy(cmd + 6, cfg, 20);
@@ -1396,6 +1428,7 @@ static bool gen4WriteConfig(const uint8_t cfg[20]) {
    Reads current config, patches byte 0, writes back.
    Returns true on success. */
 static bool gen4Seal() {
+  DisplayPauseGuard _dpg;
   uint8_t cfg[20] = {};
   if (!gen4ReadConfig(cfg)) {
     DBGLN("[WRITE] Gen4 seal: config read failed");
@@ -1415,6 +1448,7 @@ static bool gen4Seal() {
 /* Unlock a previously sealed Gen4 card by restoring cfg[0] = 0x03 (magic always on).
    Returns true on success. */
 static bool gen4Unlock() {
+  DisplayPauseGuard _dpg;
   uint8_t cfg[20] = {};
   if (!gen4ReadConfig(cfg)) {
     DBGLN("[WRITE] Gen4 unlock: config read failed (card may be sealed)");
@@ -1479,7 +1513,7 @@ static void drawGen4ActionMenu(int sel, const char* header, const char* info) {
     int y = GEN4_MENU_Y + i * (GEN4_MENU_H + GEN4_MENU_GAP);
     uiButton(GEN4_MENU_X, y, GEN4_MENU_W, GEN4_MENU_H, opts[i], styles[i]);
   }
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 
 // Flash a colour n times with 120 ms on / 120 ms off, then restore to `restoreR/G/B`
@@ -1530,6 +1564,7 @@ static void mfSetAC(uint8_t ab[3], uint8_t blkInSec, uint8_t ac) {
    Card must already be selected. Authenticates sector 0 and attempts
    writing the same block-0 bytes back; succeeds only on Gen2 cards. */
 static bool gen2ProbeWritable(const uint8_t uid[4]) {
+  DisplayPauseGuard _dpg;
   uint8_t kA[16][6], kB[16][6];
   bambuDeriveKeys(uid, kA, kB);
   MFRC522::MIFARE_Key mA, mB, mDef;
@@ -1555,6 +1590,7 @@ static bool gen2ProbeWritable(const uint8_t uid[4]) {
    Single auth session: read trailer, modify AC bits, write trailer, verify.
    Retry path: halt -> re-select -> re-auth -> write if first write fails. */
 static bool gen2LockBlock0(const uint8_t uid[4]) {
+  DisplayPauseGuard _dpg;
   uint8_t kA[16][6], kB[16][6];
   bambuDeriveKeys(uid, kA, kB);
   MFRC522::MIFARE_Key mA, mB, mDef;
@@ -1616,6 +1652,7 @@ static bool gen2LockBlock0(const uint8_t uid[4]) {
    Single auth session: read trailer, modify AC bits, write trailer, verify.
    Retry path: halt -> re-select -> re-auth -> write if first write fails. */
 static bool gen2UnlockBlock0(const uint8_t uid[4]) {
+  DisplayPauseGuard _dpg;
   uint8_t kA[16][6], kB[16][6];
   bambuDeriveKeys(uid, kA, kB);
   MFRC522::MIFARE_Key mA, mB, mDef;
@@ -1682,6 +1719,7 @@ static bool gen2UnlockBlock0(const uint8_t uid[4]) {
      D. Raw transceive fallback
    Verifies by re-reading AC bits. */
 static bool gen2RepairTag(const uint8_t uid[4]) {
+  DisplayPauseGuard _dpg;
   uint8_t kA[16][6], kB[16][6];
   bambuDeriveKeys(uid, kA, kB);
   MFRC522::MIFARE_Key mA, mB, mDef, mDefB;
@@ -1782,7 +1820,7 @@ static void drawGen2ActionMenu(int sel, const char* header, const char* info) {
     int y = GEN2_MENU_Y + i * (GEN2_MENU_H + GEN2_MENU_GAP);
     uiButton(GEN2_MENU_X, y, GEN2_MENU_W, GEN2_MENU_H, OPTS[i], styles[i]);
   }
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 
 /* Write a 1024-byte dump to a card.
@@ -1808,6 +1846,7 @@ static void drawGen2ActionMenu(int sel, const char* header, const char* info) {
 
    Returns the number of sectors successfully written (0 = total failure). */
 int rfidWriteDump(const uint8_t* buf, bool /*isMagicCard — now auto-detected via Gen1A*/) {
+  DisplayPauseGuard _dpg;
   // ── Card select ──────────────────────────────────────────────────────────
   if (!rfid.PICC_IsNewCardPresent()) { delay(18); }
   if (!rfid.PICC_ReadCardSerial())   { delay(18); }
@@ -2512,7 +2551,7 @@ void showStatus(const char* msg) {
   drawSubHeader(title);
   if (nl) uiDrawMessageCard(nl + 1);
   uiSetStatus(title, WiFi.status() == WL_CONNECTED ? COL_ACC : COL_AMBER);
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 
 void showStatus2(const char* l1, const char* l2) {
@@ -2521,7 +2560,7 @@ void showStatus2(const char* l1, const char* l2) {
   drawSubHeader(l1);
   uiDrawMessageCard(l2);
   uiSetStatus(l1, WiFi.status() == WL_CONNECTED ? COL_ACC : COL_AMBER);
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 
 
@@ -2593,7 +2632,7 @@ void drawMenu() {
     lcd.setTextColor(accent ? COL_ACC : COL_DIM, bg);
     lcd.drawString(">", x + BTN_W - 16, y + BTN_H / 2);
   }
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -2781,6 +2820,7 @@ static void tagInfoToJson(JsonObject obj, const TagInfo* t) {
   }
   if (t->tagSource == TAG_SRC_TIGERTAG) {
     obj["tagKind"] = t->tagKind[0] ? t->tagKind : "TigerTag";
+    obj["signatureStatus"] = ttSigStatusName(t->ttSigStatus);
     obj["productId"] = t->productId;
     obj["idType"] = t->ttIdType;
     const char* typeLabel = ttLookupTypeLabel(t->ttIdType);
@@ -2835,6 +2875,53 @@ static void addNetworkFields(JsonObject o) {
   o["stationConfigured"] = (wifiSSID.length() > 0);
 }
 
+static void addTigerTagRuntimeJson(JsonObject o) {
+  TtRuntimeStatus st;
+  ttRuntimeGetStatus(&st);
+  o["syncing"] = st.syncing;
+  o["state"] = (int)st.state;
+  o["message"] = st.message;
+  o["loadedMask"] = st.loadedMask;
+  static const char* const names[TT_RT_DATASET_COUNT] = {
+    "versions", "types", "brands", "diameters", "materials", "aspects", "units"
+  };
+  JsonObject loaded = o["loaded"].to<JsonObject>();
+  JsonObject counts = o["counts"].to<JsonObject>();
+  JsonObject total  = o["total"].to<JsonObject>();
+  for (int i = 0; i < TT_RT_DATASET_COUNT; i++) {
+    loaded[names[i]] = (st.loadedMask & (1u << i)) != 0;
+    counts[names[i]] = st.counts[i];
+    total[names[i]]  = st.totalCounts[i];
+  }
+}
+
+static void apiTigerTagGet() {
+  DBGLN("[HTTP]  GET /api/tigertag");
+  JsonDocument doc;
+  JsonObject root = doc.to<JsonObject>();
+  addTigerTagRuntimeJson(root);
+  String out;
+  serializeJson(doc, out);
+  httpServer.send(200, "application/json", out);
+}
+
+static void apiTigerTagSync() {
+  DBGLN("[HTTP]  POST /api/tigertag/sync");
+  bool started = ttRuntimeSyncStart();
+  TtRuntimeStatus st;
+  ttRuntimeGetStatus(&st);
+  bool ok = started || st.syncing;
+  JsonDocument doc;
+  JsonObject root = doc.to<JsonObject>();
+  root["ok"] = ok;
+  root["syncing"] = st.syncing;
+  root["message"] = st.message;
+  if (!ok) root["error"] = "Synchronisierung konnte nicht gestartet werden.";
+  String out;
+  serializeJson(doc, out);
+  httpServer.send(ok ? 200 : 409, "application/json", out);
+}
+
 void apiMeta() {
   DBGLN("[HTTP]  GET /api/meta");
   JsonDocument doc;
@@ -2872,6 +2959,7 @@ void apiStatus() {
 
   root["githubTokenSet"] = (ghToken.length() > 0);
   root["wifiPassSet"] = (wifiPass.length() > 0);
+  addTigerTagRuntimeJson(root["tigertag"].to<JsonObject>());
 
   String out;
   serializeJson(doc, out);
@@ -3292,7 +3380,7 @@ void drawProgressBar(int pct, const char* phase, const char* label) {
   char st[48];
   snprintf(st, sizeof(st), "%s · %d%%", phase ? phase : "", pct);
   uiSetStatus(st, COL_ACC);
-  drawFooter(); lcd.display();
+  drawFooter(); lcdUpdate();
 }
 
 
@@ -3445,6 +3533,8 @@ void setupHTTPServer() {
   httpServer.on("/api/ota/check",  HTTP_GET,  apiOtaCheck);
   httpServer.on("/api/ota/update", HTTP_POST, apiOtaUpdate);
   httpServer.on("/api/ota/upload", HTTP_POST, apiOtaUploadDone, apiOtaUploadHandler);
+  httpServer.on("/api/tigertag", HTTP_GET, apiTigerTagGet);
+  httpServer.on("/api/tigertag/sync", HTTP_POST, apiTigerTagSync);
   httpServer.on("/api/system/reboot", HTTP_POST, apiSystemReboot);
   httpServer.onNotFound(handleWebNotFound);
   httpServer.enableCORS(true);
@@ -3616,9 +3706,11 @@ void setup() {
   // ── FFat ─────────────────────────────────────────────
   if (!FFat.begin(true))
     Serial.println(F("FFat mount failed!"));
-  else
+  else {
     Serial.printf("FFat: %u/%u bytes used",
                   FFat.usedBytes(), FFat.totalBytes());
+    ttRuntimeBegin(&FFat, "/tigertag");
+  }
 
   // ── WiFi ────────────────────────────────────────────────
   wifiLoadCreds();
@@ -3734,7 +3826,7 @@ static void handleTouch() {
             uiButton(SYS_CFM_DEL_X, SYS_CFM_DEL_Y, SYS_CFM_DEL_W, SYS_CFM_DEL_H, "Yes, delete all", UI_BTN_DANGER);
             uiButton(SYS_CFM_CAN_X, SYS_CFM_CAN_Y, SYS_CFM_CAN_W, SYS_CFM_CAN_H, "Cancel", UI_BTN_CARD);
             uiSetStatus("Delete confirmation", COL_AMBER);
-            drawFooter(); lcd.display();
+            drawFooter(); lcdUpdate();
             // Wait for confirmation
             unsigned long dd = millis() + 10000;
             bool confirmed = false;
@@ -3858,6 +3950,7 @@ static void handleTouch() {
 static uint32_t loopCount = 0;
 void loop() {
   httpServer.handleClient();
+  ttRuntimeAutoTick(WiFi.status() == WL_CONNECTED && !apMode);
   handleTouch();
 
   switch (appState) {

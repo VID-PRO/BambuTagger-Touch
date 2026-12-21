@@ -11,12 +11,28 @@ export function SystemPage() {
   const s = k.status;
   const [rebootOpen, setRebootOpen] = useState(false);
   const [rebootBusy, setRebootBusy] = useState(false);
+  const [ttBusy, setTtBusy] = useState(false);
 
   if (!s) return <PageLoading />;
 
   const m = s.meta;
   const n = s.network;
   const st = s.storage;
+  const tt = s.tigertag;
+
+  const syncTigerTag = async () => {
+    if (!k.backend || ttBusy) return;
+    setTtBusy(true);
+    try {
+      const r = await k.backend.syncTigerTag();
+      k.toast(r.message || (r.ok ? 'TigerTag-Aktualisierung gestartet' : 'TigerTag-Aktualisierung fehlgeschlagen'), r.ok ? 'info' : 'error');
+      await k.refresh();
+    } catch (e) {
+      k.toast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setTtBusy(false);
+    }
+  };
   const heapUsed = Math.max(0, m.heapTotal - m.heapFree);
   const psramUsed = Math.max(0, m.psramTotal - m.psramFree);
   const fatPct = st.fatTotal > 0 ? (st.fatUsed / st.fatTotal) * 100 : 0;
@@ -136,6 +152,34 @@ export function SystemPage() {
             <span>Tag-Dumps verwalten</span>
           </a>
         </div>
+      </Card>
+
+      <Card
+        eyebrow="TIGERTAG · ONLINE-DATENBANK"
+        title="Tabellen & Signaturprüfung"
+        action={
+          <div className="inline-flex gap-sm">
+            <Badge tone={tt?.loadedMask ? 'accent' : 'neutral'} dot>
+              {tt?.syncing ? 'Synchronisiert…' : tt?.loadedMask ? 'Online-Cache aktiv' : 'Eingebettet'}
+            </Badge>
+            <Button variant="outline" size="sm" icon={<RefreshCw size={14} />} loading={ttBusy} disabled={!n.staConnected} onClick={() => void syncTigerTag()}>
+              Online aktualisieren
+            </Button>
+          </div>
+        }
+      >
+        <div className="meta-grid">
+          <MetaRow label="Status" value={tt?.message || 'Eingebaute Tabellen (offline)'} />
+          <MetaRow label="Quelle" value={n.staConnected ? 'api.tigertag.io (GitHub-Fallback)' : 'Keine WLAN-Verbindung'} />
+          <MetaRow label="Marken" value={tt?.loaded?.brands ? `${tt.counts.brands} / ${tt.total.brands}` : String(tt?.total?.brands ?? 200)} />
+          <MetaRow label="Materialien" value={tt?.loaded?.materials ? `${tt.counts.materials} / ${tt.total.materials}` : String(tt?.total?.materials ?? 117)} />
+          <MetaRow label="Aspekte" value={tt?.loaded?.aspects ? `${tt.counts.aspects} / ${tt.total.aspects}` : String(tt?.total?.aspects ?? 25)} />
+          <MetaRow label="Signaturprüfung" value="ECDSA-P256 · offline (TigerTag+ Certified)" />
+        </div>
+        <p className="muted small">
+          Die Referenztabellen werden stündlich nur bei Änderungen aktualisiert. Ohne WLAN bleiben die eingebetteten
+          Tabellen und der letzte Cache aktiv; Signaturen werden immer lokal auf dem Gerät geprüft.
+        </p>
       </Card>
 
       <TagDetails tag={s.lastTag} />
