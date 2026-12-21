@@ -5,15 +5,18 @@ import { WriteTagModal } from '../components/WriteTagModal';
 import { Badge, Button, Callout, Card, Modal, Spinner } from '../components/ui';
 import { filenameFromPath, formatBytes, parentPath } from '../lib/format';
 import { useTouch } from '../lib/store';
-import type { FileEntry } from '../lib/types';
+import type { BambuManCatalogEntry, FileEntry } from '../lib/types';
 
 export function LocalPage() {
   const k = useTouch();
   const backend = k.backend;
+  const fullInstalledForEffect = Boolean(k.status?.storage.fullDownloadInstalled);
   const [path, setPath] = useState('/');
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [bmCatalog, setBmCatalog] = useState<BambuManCatalogEntry[] | null>(null);
+  const [bmCatalogLoading, setBmCatalogLoading] = useState(false);
 
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -80,6 +83,30 @@ export function LocalPage() {
     };
   }, [backend, path]);
 
+  useEffect(() => {
+    if (!backend || !fullInstalledForEffect) {
+      setBmCatalog(null);
+      setBmCatalogLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setBmCatalogLoading(true);
+    backend
+      .getBambuManCatalog()
+      .then((res) => {
+        if (!cancelled) setBmCatalog(res);
+      })
+      .catch(() => {
+        if (!cancelled) setBmCatalog(null);
+      })
+      .finally(() => {
+        if (!cancelled) setBmCatalogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backend, fullInstalledForEffect]);
+
   if (!k.status) return <PageLoading />;
 
   const st = k.status.storage;
@@ -96,6 +123,34 @@ export function LocalPage() {
   ];
 
   const parts = path.split('/').filter(Boolean);
+  const displayEntries = (() => {
+    if (!fullInstalled || !bmCatalog) return entries;
+    const segs = path.split('/').filter(Boolean);
+    if (segs.length > 3) return entries;
+    const virtualDirs = new Set<string>();
+    const virtualFiles: FileEntry[] = [];
+    for (const e of bmCatalog) {
+      if (segs.length === 0) {
+        if (e.m) virtualDirs.add(e.m);
+      } else if (segs.length === 1) {
+        if (e.m === segs[0] && e.t) virtualDirs.add(e.t);
+      } else if (segs.length === 2) {
+        if (e.m === segs[0] && e.t === segs[1] && e.c) virtualDirs.add(e.c);
+      } else if (segs.length === 3 && e.m === segs[0] && e.t === segs[1] && e.c === segs[2]) {
+        virtualFiles.push({ name: `${e.u}.bin`, isDir: false, size: 1024, virtual: true });
+      }
+    }
+    const realKeys = new Set(entries.map((e) => `${e.isDir ? 'd' : 'f'}:${e.name}`));
+    const out: FileEntry[] = [...entries];
+    for (const d of Array.from(virtualDirs).sort((a, b) => a.localeCompare(b))) {
+      if (!realKeys.has(`d:${d}`)) out.push({ name: d, isDir: true, size: 0, virtual: true });
+    }
+    for (const f of virtualFiles) {
+      if (!realKeys.has(`f:${f.name}`)) out.push(f);
+    }
+    return out.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
+  })();
+
   const navigate = (next: string) => {
     const clean = next === '/' ? '/' : `/${next.replace(/^\/+|\/+$/g, '')}`;
     if (clean === path) void load(clean, true);
@@ -347,7 +402,7 @@ export function LocalPage() {
         title={parts.length === 0 ? 'Stammverzeichnis' : parts[parts.length - 1]}
         subtitle="Ordner öffnen, Dateien beschreiben oder entfernen."
         action={
-          <Button variant="outline" size="sm" icon={<RefreshCw size={14} />} onClick={refresh} loading={loading && entries.length > 0}>
+          <Button variant="outline" size="sm" icon={<RefreshCw size={14} />} onClick={refresh} loading={loading && displayEntries.length > 0}>
             Aktualisieren
           </Button>
         }
@@ -373,6 +428,13 @@ export function LocalPage() {
           })}
         </div>
 
+        {fullInstalled && (
+          <Callout tone="info" title="BambuMan Full Download aktiv">
+            {fullTags.toLocaleString('de-DE')} Tags liegen kompakt im Offline-Paket und erscheinen hier in den
+            Materialordnern. Beim Schreiben eines Tags wird der Dump automatisch entpackt und im FAT-Speicher gespeichert.
+          </Callout>
+        )}
+
         {k.status.storage.dumpCount > 0 && (
           <div className="hero-actions" style={{ marginTop: 4 }}>
             <Button variant="danger-ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => setDeleteAllOpen(true)}>
@@ -387,17 +449,17 @@ export function LocalPage() {
           </Callout>
         )}
 
-        {loading ? (
+        {loading || (fullInstalled && bmCatalogLoading && displayEntries.length === 0) ? (
           <div className="file-loading">
             <Spinner size={20} /> Lade Ordner …
           </div>
-        ) : error ? null : entries.length === 0 ? (
+        ) : error ? null : displayEntries.length === 0 ? (
           <Callout tone="info" title="Dieser Ordner ist leer">
             Lade oben eine .bin-Datei hoch oder lade Dumps über die GitHub- bzw. BambuMan-Bibliothek herunter.
           </Callout>
         ) : (
           <div className="file-list">
-            {entries.map((entry) => {
+            {displayEntries.map((entry) => {
               const fullPath = path === '/' ? `/${entry.name}` : `${path}/${entry.name}`;
               return (
                 <div key={`${entry.name}-${entry.isDir}`} className="file-row">
@@ -407,12 +469,12 @@ export function LocalPage() {
                   <div className="file-copy">
                     <div className="file-name">{entry.name}</div>
                     <div className="file-meta">
-                      {entry.isDir ? 'Ordner' : `${formatBytes(entry.size)}${entry.size === 1024 ? ' · MIFARE 1K Dump' : ''}`}
+                      {entry.isDir ? 'Ordner' : `${formatBytes(entry.size)}${entry.size === 1024 ? ' · MIFARE 1K Dump' : ''}${entry.virtual ? ' · Full Download' : ''}`}
                     </div>
                   </div>
                   {entry.isDir ? (
                     <>
-                      <Badge tone="neutral">Ordner</Badge>
+                      {entry.virtual ? <Badge tone="accent">Offline</Badge> : <Badge tone="neutral">Ordner</Badge>}
                       <div className="file-actions">
                         <Button
                           variant="outline"
@@ -426,6 +488,7 @@ export function LocalPage() {
                           variant="danger-ghost"
                           size="sm"
                           icon={<Trash2 size={14} />}
+                          disabled={entry.virtual}
                           onClick={() => setDeleteTarget({ path: fullPath, name: entry.name, isDir: true })}
                         >
                           Löschen
@@ -446,6 +509,7 @@ export function LocalPage() {
                         variant="danger-ghost"
                         size="sm"
                         icon={<Trash2 size={14} />}
+                        disabled={entry.virtual}
                         onClick={() => setDeleteTarget({ path: fullPath, name: entry.name, isDir: false })}
                       >
                         Löschen

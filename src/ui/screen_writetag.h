@@ -1,12 +1,20 @@
 // screen_writetag.h — extracted from main.cpp
 
 // ── FAT local file browser ─────────────────────────────────────
-#define FAT_MAX_ENTRIES 64
+#define FAT_MAX_ENTRIES 640
 struct FatEntry {
   char name[48];  // last path segment only
   bool isDir;
 };
-static FatEntry fatEntries[FAT_MAX_ENTRIES];
+// Allocated once in PSRAM (fallback internal RAM) so a full color folder with
+// up to several hundred Full-Download UIDs fits on the display as well.
+static FatEntry* fatEntries = nullptr;
+static bool fatEnsureEntries() {
+  if (fatEntries) return true;
+  fatEntries = (FatEntry*)heap_caps_malloc(sizeof(FatEntry) * FAT_MAX_ENTRIES, MALLOC_CAP_SPIRAM);
+  if (!fatEntries) fatEntries = (FatEntry*)heap_caps_malloc(sizeof(FatEntry) * FAT_MAX_ENTRIES, MALLOC_CAP_8BIT);
+  return fatEntries != nullptr;
+}
 static int fatCount = 0;   // entries in current dir (excl. <BACK)
 static int fatSel = 0;     // selected row (0 = <BACK when depth>0)
 static int fatScroll = 0;  // top-visible row index
@@ -94,6 +102,17 @@ void apiWriteTag() {
   File f = FFat.open(path);
   if (!f || f.size() != DUMP_SIZE) {
     if (f) f.close();
+    // Virtual Full-Download tags are extracted on demand from /BM/pack.bin.
+    String uid = path.substring(path.lastIndexOf('/') + 1);
+    int dot = uid.lastIndexOf('.');
+    if (dot > 0) uid = uid.substring(0, dot);
+    uid.toUpperCase();
+    if (uid.length() >= 4 && bmPackExtract(uid, path)) {
+      f = FFat.open(path);
+    }
+  }
+  if (!f || f.size() != DUMP_SIZE) {
+    if (f) f.close();
     resp["ok"] = false;
     resp["message"] = "Datei nicht gefunden oder ungültige Größe (1024 Bytes erwartet).";
     String out;
@@ -128,47 +147,146 @@ static String fatLastSeg(const char* fp) {
   int sl = s.lastIndexOf('/');
   return (sl >= 0) ? s.substring(sl + 1) : s;
 }
+static bool fatVirtualEnabled() {
+  DisplayPauseGuard _dpg;
+  return FFat.exists("/BM/pack.bin") && FFat.exists("/BM/pack.idx") && FFat.exists("/BM/catalog.json");
+}
+
+static bool fatEntryExists(const String& name, bool isDir) {
+  for (int i = 0; i < fatCount; i++) {
+    if (fatEntries[i].isDir == isDir && String(fatEntries[i].name).equalsIgnoreCase(name)) return true;
+  }
+  return false;
+}
+
+static void fatAddEntry(const String& name, bool isDir) {
+  if (!fatEntries || name.isEmpty() || fatCount >= FAT_MAX_ENTRIES) return;
+  if (fatEntryExists(name, isDir)) return;
+  strncpy(fatEntries[fatCount].name, name.c_str(), 47);
+  fatEntries[fatCount].name[47] = '\0';
+  fatEntries[fatCount].isDir = isDir;
+  fatCount++;
+}
+
+static void fatSortEntries() {
+  if (!fatEntries) return;
+  for (int i = 1; i < fatCount; i++) {
+    FatEntry key = fatEntries[i];
+    int j = i - 1;
+    while (j >= 0) {
+      bool keyDir = key.isDir;
+      bool curDir = fatEntries[j].isDir;
+      bool keyFirst = (keyDir == curDir) ? (strcasecmp(key.name, fatEntries[j].name) < 0)
+                                         : (keyDir && !curDir);
+      if (!keyFirst) break;
+      fatEntries[j + 1] = fatEntries[j];
+      j--;
+    }
+    fatEntries[j + 1] = key;
+  }
+}
+
+// Append virtual folders/tags from the compact Full-Download catalog
+// (/BM/catalog.json + /BM/pack.bin) to the local FAT listing. Selecting a
+// virtual dump extracts it on demand into the visible local path.
+static void fatAppendVirtualCatalog(const String& p) {
+  if (!fatVirtualEnabled()) return;
+  String seg[3];
+  int nseg = 0;
+  int start = 1;
+  int len = (int)p.length();
+  for (int i = 1; i <= len; i++) {
+    if (i == len || p[i] == '/') {
+      if (i > start) {
+        if (nseg < 3) seg[nseg] = p.substring(start, i);
+        nseg++;
+      }
+      start = i + 1;
+    }
+  }
+  if (p == "/" || p.isEmpty()) nseg = 0;
+  if (nseg > 3) return;
+
+  DisplayPauseGuard _dpg;
+  File f = FFat.open("/BM/catalog.json", "r");
+  if (!f) return;
+  char buf[256];
+  String obj;
+  bool inObj = false;
+  while (true) {
+    int n = f.read((uint8_t*)buf, sizeof(buf));
+    if (n <= 0) break;
+    for (int i = 0; i < n; i++) {
+      char c = buf[i];
+      if (!inObj) {
+        if (c == '{') { inObj = true; obj = "{"; }
+        continue;
+      }
+      if (obj.length() < 220) obj += c;
+      if (c != '}') continue;
+      inObj = false;
+      StaticJsonDocument<192> doc;
+      if (deserializeJson(doc, obj) != DeserializationError::Ok) continue;
+      const char* u = doc["u"] | "";
+      const char* m = doc["m"] | "";
+      const char* ty = doc["t"] | "";
+      const char* co = doc["c"] | "";
+      if (!u[0] || !m[0] || !ty[0] || !co[0]) continue;
+      if (nseg == 0) {
+        fatAddEntry(String(m), true);
+      } else if (nseg == 1) {
+        if (String(m).equalsIgnoreCase(seg[0])) fatAddEntry(String(ty), true);
+      } else if (nseg == 2) {
+        if (String(m).equalsIgnoreCase(seg[0]) && String(ty).equalsIgnoreCase(seg[1]))
+          fatAddEntry(String(co), true);
+      } else {
+        if (String(m).equalsIgnoreCase(seg[0]) && String(ty).equalsIgnoreCase(seg[1]) &&
+            String(co).equalsIgnoreCase(seg[2]))
+          fatAddEntry(String(u) + ".bin", false);
+      }
+    }
+  }
+  f.close();
+  fatSortEntries();
+}
+
 void fatLoadDir(const String& path) {
   DisplayPauseGuard _dpg;
   fatCount = 0;
-  fatSel = (fatDepth > 0) ? 0 : 0;  // 0 always; <BACK is virtual row 0
+  fatSel = 0;
   fatScroll = 0;
+  if (!fatEnsureEntries()) return;
   String p = path.isEmpty() ? "/" : path;
 
-  // Pass 1 – subdirectories
   File dir = FFat.open(p);
-  if (!dir || !dir.isDirectory()) return;
-  File f = dir.openNextFile();
-  while (f && fatCount < FAT_MAX_ENTRIES) {
-    if (f.isDirectory()) {
-      String seg = fatLastSeg(f.name());
-      if (!isInternalFatDirName(seg)) {
-        strncpy(fatEntries[fatCount].name, seg.c_str(), 47);
-        fatEntries[fatCount].name[47] = '\0';
-        fatEntries[fatCount].isDir = true;
-        fatCount++;
+  if (dir && dir.isDirectory()) {
+    // Pass 1: real subdirectories
+    File f = dir.openNextFile();
+    while (f && fatCount < FAT_MAX_ENTRIES) {
+      if (f.isDirectory()) {
+        String seg = fatLastSeg(f.name());
+        if (!isInternalFatDirName(seg)) fatAddEntry(seg, true);
       }
+      f = dir.openNextFile();
     }
-    f = dir.openNextFile();
-  }
-  dir.close();
+    dir.close();
 
-  // Pass 2 – .bin files
-  dir = FFat.open(p);
-  f = dir.openNextFile();
-  while (f && fatCount < FAT_MAX_ENTRIES) {
-    String n(f.name());
-    if (!f.isDirectory() && (n.endsWith(".bin") || fatLastSeg(f.name()).endsWith(".bin"))) {
-      String seg = fatLastSeg(f.name());
-      strncpy(fatEntries[fatCount].name, seg.c_str(), 47);
-      fatEntries[fatCount].name[47] = '\0';
-      fatEntries[fatCount].isDir = false;
-      fatCount++;
-    }
+    // Pass 2: real .bin files
+    dir = FFat.open(p);
     f = dir.openNextFile();
+    while (f && fatCount < FAT_MAX_ENTRIES) {
+      String n(f.name());
+      if (!f.isDirectory() && (n.endsWith(".bin") || fatLastSeg(f.name()).endsWith(".bin"))) {
+        fatAddEntry(fatLastSeg(f.name()), false);
+      }
+      f = dir.openNextFile();
+    }
+    dir.close();
   }
-  dir.close();
+
+  fatAppendVirtualCatalog(p);
 }
+
 void fatNavigateTo(const String& filePath) {
   int last = filePath.lastIndexOf('/');
   String par = (last > 0) ? filePath.substring(0, last) : "/";
@@ -790,8 +908,21 @@ static void processFatBrowserTap() {
   {
     DisplayPauseGuard _dpg;
     File f = FFat.open(fullPath, FILE_READ);
-    if (!f || f.size() != DUMP_SIZE) badFile = true;
+    if (!f || f.size() != DUMP_SIZE) { if (f) f.close(); badFile = true; }
     else { f.read(dumpBuf, DUMP_SIZE); f.close(); }
+  }
+  if (badFile) {
+    // Virtual Full-Download dump: extract it on demand into the real FAT path.
+    String uid = fullPath.substring(fullPath.lastIndexOf('/') + 1);
+    int dot = uid.lastIndexOf('.');
+    if (dot > 0) uid = uid.substring(0, dot);
+    uid.toUpperCase();
+    if (uid.length() >= 4 && bmPackExtract(uid, fullPath)) {
+      DisplayPauseGuard _dpg;
+      File f = FFat.open(fullPath, FILE_READ);
+      if (f && f.size() == DUMP_SIZE) { f.read(dumpBuf, DUMP_SIZE); f.close(); badFile = false; }
+      else if (f) f.close();
+    }
   }
   if (badFile) {
     showStatus("Browser\nBad tag file!");

@@ -293,6 +293,27 @@ static String bmCachePathForUid(const String& uid) {
   return String(BM_CACHE_DIR) + "/" + uid + ".bin";
 }
 
+// Resolve the visible structured path (/MAT/TYPE/COLOR/UID.bin) when metadata is
+// known (passed by the web UI or found in catalog.json). Only fall back to the
+// hidden cache path when no metadata is available.
+static String bmResolveSavePath(const String& uid, String mat, String typ, String col) {
+  mat.trim();
+  typ.trim();
+  col.trim();
+  if (mat.isEmpty() || typ.isEmpty() || col.isEmpty()) {
+    String lm, lt, lc;
+    if (bmLookupCatalog(uid, lm, lt, lc)) {
+      if (mat.isEmpty()) mat = lm;
+      if (typ.isEmpty()) typ = lt;
+      if (col.isEmpty()) col = lc;
+    }
+  }
+  if (!mat.isEmpty() && !typ.isEmpty() && !col.isEmpty()) {
+    return buildBmFilePath(mat, typ, col, uid);
+  }
+  return bmCachePathForUid(uid);
+}
+
 // Remove extracted offline dumps from /BM/cache (flat directory). Returns count.
 static int bmClearPackCache() {
   DisplayPauseGuard _dpg;
@@ -901,21 +922,25 @@ void apiBmFetch() {
     return;
   }
 
-  // Offline first: extracted cache file or the compressed Full-Download pack.
-  String cachePath = bmCachePathForUid(uid);
+  String mat = httpServer.arg("mat");
+  String typ = httpServer.arg("type");
+  String col = httpServer.arg("color");
+  String savePath = bmResolveSavePath(uid, mat, typ, col);
+
+  // Offline first: existing structured/cache file or the compressed Full-Download pack.
   bool haveCache = false;
   {
-    File cf = FFat.open(cachePath, FILE_READ);
+    File cf = FFat.open(savePath, FILE_READ);
     if (cf && cf.size() == DUMP_SIZE) haveCache = true;
     if (cf) cf.close();
   }
-  if (!haveCache && bmPackExtract(uid, cachePath)) {
-    bmIndexAdd(cachePath);
+  if (!haveCache && bmPackExtract(uid, savePath)) {
+    bmIndexAdd(savePath);
     haveCache = true;
   }
   if (haveCache) {
     resp["ok"] = true;
-    resp["path"] = cachePath;
+    resp["path"] = savePath;
     resp["size"] = DUMP_SIZE;
     String out;
     serializeJson(resp, out);
@@ -957,29 +982,6 @@ void apiBmFetch() {
   }
 
   // ── Resolve save path (structured) ──────────────────────────────────────
-  String mat = httpServer.arg("mat");
-  String typ = httpServer.arg("type");
-  String col = httpServer.arg("color");
-  mat.trim();
-  typ.trim();
-  col.trim();
-  // If m/t/c not supplied, try catalog lookup
-  if (mat.isEmpty() || typ.isEmpty() || col.isEmpty()) {
-    String lm, lt, lc;
-    if (bmLookupCatalog(uid, lm, lt, lc)) {
-      if (mat.isEmpty()) mat = lm;
-      if (typ.isEmpty()) typ = lt;
-      if (col.isEmpty()) col = lc;
-    }
-  }
-  String savePath;
-  if (!mat.isEmpty() && !typ.isEmpty() && !col.isEmpty()) {
-    savePath = buildBmFilePath(mat, typ, col, uid);
-  } else {
-    if (!FFat.exists("/BM")) FFat.mkdir("/BM");
-    savePath = "/BM/" + uid + ".bin";
-    DBGLN("[BM]  No m/t/c — using fallback path");
-  }
   ensureParentDirs(savePath);
   File f = FFat.open(savePath, "w");
   if (!f) {
@@ -1303,23 +1305,29 @@ void bmOledSyncCatalog() {
 }
 String bmCatFetchUid(const String& uid) {
   DBGF("[BM]  Catalog fetch uid=%s\n", uid.c_str());
-  // Offline first: already extracted cache or compressed full-download pack.
-  String cachePath = bmCachePathForUid(uid);
+  String mat, typ, col;
+  if (bmCatLevel == 3) {
+    mat = bmCatMat;
+    typ = bmCatType;
+    col = bmCatColor;
+  }
+  String savePath = bmResolveSavePath(uid, mat, typ, col);
+  // Offline first: existing structured/cache file or compressed full-download pack.
   bool haveCache = false;
   {
     DisplayPauseGuard _dpg;
-    File cf = FFat.open(cachePath, FILE_READ);
+    File cf = FFat.open(savePath, FILE_READ);
     if (cf && cf.size() == DUMP_SIZE) haveCache = true;
     if (cf) cf.close();
   }
   if (haveCache) {
-    DBGF("[BM]  local cache hit %s\n", cachePath.c_str());
-    return cachePath;
+    DBGF("[BM]  local cache hit %s\n", savePath.c_str());
+    return savePath;
   }
-  if (bmPackExtract(uid, cachePath)) {
-    bmIndexAdd(cachePath);
-    DBGF("[BM]  offline pack hit %s\n", cachePath.c_str());
-    return cachePath;
+  if (bmPackExtract(uid, savePath)) {
+    bmIndexAdd(savePath);
+    DBGF("[BM]  offline pack hit %s\n", savePath.c_str());
+    return savePath;
   }
   showStatus2("BambuMan", ("Fetching " + uid).c_str());
 
@@ -1351,26 +1359,6 @@ String bmCatFetchUid(const String& uid) {
     return "";
   }
 
-  // ── Resolve save path: catalog context → catalog lookup → fallback ────────
-  String mat(bmCatMat), typ(bmCatType), col(bmCatColor);
-  // If m/t/c globals not set (e.g. scan-tag flow), try catalog.json lookup
-  if (mat.isEmpty() || typ.isEmpty() || col.isEmpty()) {
-    String lm, lt, lc;
-    if (bmLookupCatalog(uid, lm, lt, lc)) {
-      if (mat.isEmpty()) mat = lm;
-      if (typ.isEmpty()) typ = lt;
-      if (col.isEmpty()) col = lc;
-      DBGF("[BM]  Catalog lookup hit: %s/%s/%s\n", mat.c_str(), typ.c_str(), col.c_str());
-    }
-  }
-  String savePath;
-  if (!mat.isEmpty() && !typ.isEmpty() && !col.isEmpty()) {
-    savePath = buildBmFilePath(mat, typ, col, uid);
-  } else {
-    if (!FFat.exists("/BM")) FFat.mkdir("/BM");
-    savePath = "/BM/" + uid + ".bin";
-    DBGLN("[BM]  No m/t/c — using fallback path");
-  }
   ensureParentDirs(savePath);
   File f;
   { DisplayPauseGuard _dpg; f = FFat.open(savePath, "w"); }

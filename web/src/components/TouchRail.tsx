@@ -28,6 +28,8 @@ export function TouchRail({ compact = false }: { compact?: boolean }) {
   const n = s.network;
   const m = s.meta;
   const st = s.storage;
+  const fullInstalled = Boolean(st.fullDownloadInstalled);
+  const fullTags = Number(st.fullDownloadTags) || 0;
   const addr = n.staConnected ? n.ip : n.apActive ? n.apIp || '192.168.4.1' : '—';
   const fatPct = st.fatTotal > 0 ? Math.min(100, Math.round((st.fatUsed / st.fatTotal) * 100)) : 0;
   const ramPct = m.heapTotal > 0 ? Math.round((m.heapFree / m.heapTotal) * 100) : 0;
@@ -85,8 +87,14 @@ export function TouchRail({ compact = false }: { compact?: boolean }) {
         </div>
         <div className="gw-status-tile">
           <span className="gw-tile-label">BIBLIOTHEK</span>
-          <strong className={`gw-tile-value ${st.dumpCount > 0 ? 'tone-text-accent' : ''}`}>{st.dumpCount} Dumps</strong>
-          <span className="gw-tile-sub">auf dem FAT-Speicher</span>
+          <strong className={`gw-tile-value ${(st.dumpCount + (fullInstalled ? fullTags : 0)) > 0 ? 'tone-text-accent' : ''}`}>
+            {fullInstalled ? `${(st.dumpCount + fullTags).toLocaleString('de-DE')} Tags` : `${st.dumpCount} Dumps`}
+          </strong>
+          <span className="gw-tile-sub">
+            {fullInstalled
+              ? `${st.dumpCount.toLocaleString('de-DE')} eigene · ${fullTags.toLocaleString('de-DE')} offline`
+              : 'auf dem FAT-Speicher'}
+          </span>
         </div>
       </div>
 

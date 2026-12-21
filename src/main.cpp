@@ -337,6 +337,7 @@ static uint32_t fatFileAllocBytes(const char* path) {
   return fatSizeAllocBytes(sz);
 }
 static void bmGetStorageDetails(bool& installed, int& tags, uint32_t& fullBytes, uint32_t& catalogBytes);
+static bool bmPackExtract(const String& uid, const String& outPath);
 void drawProgressBar(int pct, const char* phase, const char* label);
 bool bmCatLoadLevel();
 void drawBmCatBrowser();

@@ -37,6 +37,9 @@ export function OverviewPage() {
   const addr = n.staConnected ? n.ip : n.apActive ? n.apIp || '192.168.4.1' : '';
   const fatPct = st.fatTotal > 0 ? Math.min(100, Math.round((st.fatUsed / st.fatTotal) * 100)) : 0;
   const tag = s.lastTag;
+  const fullInstalled = Boolean(st.fullDownloadInstalled);
+  const fullTags = Number(st.fullDownloadTags) || 0;
+  const availableTags = st.dumpCount + (fullInstalled ? fullTags : 0);
 
   const copy = async (text: string, label: string) => {
     if (!text) return;
@@ -111,8 +114,10 @@ export function OverviewPage() {
         ) : (
           <Callout tone="success" title="Touch ist bereit">
             {st.dumpCount > 0
-              ? `${st.dumpCount} Tag-Dumps liegen im FAT-Speicher. Verbinde dich mit der GitHub- oder BambuMan-Bibliothek oder schreibe direkt einen Tag.`
-              : 'Noch keine Tag-Dumps auf dem Gerät. Lade eine .bin-Datei hoch oder durchsuche die GitHub- und BambuMan-Bibliotheken.'}
+              ? `${st.dumpCount} eigene Tag-Dumps liegen im FAT-Speicher.${fullInstalled ? ` Zusätzlich sind ${fullTags.toLocaleString('de-DE')} Tags im Full Download offline verfügbar.` : ''}`
+              : fullInstalled
+                ? `Full Download aktiv: ${fullTags.toLocaleString('de-DE')} Tags stehen offline zur Verfügung. Öffne die Lokale Bibliothek oder BambuMan, um sie zu durchsuchen.`
+                : 'Noch keine Tag-Dumps auf dem Gerät. Lade eine .bin-Datei hoch oder durchsuche die GitHub- und BambuMan-Bibliotheken.'}
           </Callout>
         )}
 
@@ -124,17 +129,26 @@ export function OverviewPage() {
             value={n.staConnected ? `${n.ssid} · ${n.rssi} dBm` : n.apActive ? `Hotspot: ${n.apSsid}` : 'Nicht verbunden'}
           />
           <MetaRow label="Modus" value={n.staConnected ? 'Station (STA)' : n.apActive ? 'Hotspot (AP)' : 'Offline'} />
-          <MetaRow label="Tag-Dumps" value={`${st.dumpCount}`} />
+          <MetaRow
+            label="Tag-Dumps"
+            value={fullInstalled ? `${st.dumpCount} (+${fullTags.toLocaleString('de-DE')} offline)` : `${st.dumpCount}`}
+          />
           <MetaRow label="Firmware" value={`v${m.version}`} />
         </div>
       </Card>
 
       <div className="stat-grid">
         <StatTile
-          label="Tag-Dumps"
-          value={st.dumpCount}
-          sub={st.dumpCount > 0 ? 'im FAT-Speicher' : 'Noch keine Dateien'}
-          tone={st.dumpCount > 0 ? 'accent' : undefined}
+          label={fullInstalled ? 'Verfügbare Tags' : 'Tag-Dumps'}
+          value={fullInstalled ? availableTags.toLocaleString('de-DE') : st.dumpCount}
+          sub={
+            fullInstalled
+              ? `${st.dumpCount.toLocaleString('de-DE')} eigene · ${fullTags.toLocaleString('de-DE')} Full Download`
+              : st.dumpCount > 0
+                ? 'im FAT-Speicher'
+                : 'Noch keine Dateien'
+          }
+          tone={availableTags > 0 ? 'accent' : undefined}
         />
         <StatTile
           label="FAT-Speicher"

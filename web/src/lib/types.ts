@@ -145,6 +145,7 @@ export interface FileEntry {
   name: string;
   isDir: boolean;
   size: number;
+  virtual?: boolean;
 }
 
 export interface FilesResponse {
