@@ -142,7 +142,7 @@ void fatLoadDir(const String& path) {
   while (f && fatCount < FAT_MAX_ENTRIES) {
     if (f.isDirectory()) {
       String seg = fatLastSeg(f.name());
-      if (!seg.endsWith("BM")) {
+      if (!seg.endsWith("BM") && !seg.equalsIgnoreCase("tigertag")) {
         strncpy(fatEntries[fatCount].name, seg.c_str(), 47);
         fatEntries[fatCount].name[47] = '\0';
         fatEntries[fatCount].isDir = true;

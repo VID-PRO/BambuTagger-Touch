@@ -268,7 +268,7 @@ export class MockBackend implements Backend {
       const slash = rest.indexOf('/');
       if (slash >= 0) {
         const name = rest.slice(0, slash);
-        if (name && name !== 'BM') dirs.add(name);
+        if (name && name !== 'BM' && name.toLowerCase() !== 'tigertag') dirs.add(name);
       } else if (rest) {
         files.push({ name: rest, isDir: false, size });
       }

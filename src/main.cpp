@@ -3201,7 +3201,8 @@ void apiFiles() {
       int sl = fn.lastIndexOf('/');
       String bn = (sl >= 0) ? fn.substring(sl + 1) : fn;
       bool isDir = f.isDirectory();
-      if ((isDir || bn.endsWith(".bin")) && !bn.endsWith("BM")) {
+      if ((isDir || bn.endsWith(".bin")) && !bn.endsWith("BM") &&
+          !(isDir && bn.equalsIgnoreCase("tigertag"))) {
         JsonObject o = arr.createNestedObject();
         o["name"] = bn;
         o["isDir"] = isDir;
