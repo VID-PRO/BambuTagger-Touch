@@ -1077,14 +1077,43 @@ static bool rfidDetectAndReadTag(TagInfo* t) {
 // Writes pages 3..nPages-1 using MIFARE_Ultralight_Write,
 static bool rfidWriteNTAGPages(const uint8_t* pageData, int nPages) {
   DisplayPauseGuard _dpg;
-  for (int page = 3; page < nPages; page++) {
+  // Page 3 is the factory Capability Container (CC). It is often OTP/locked
+  // and must not be overwritten by TigerTag/Open* payload writes; start at
+  // user memory page 4.
+  for (int page = 4; page < nPages; page++) {
     byte buf[4];
     memcpy(buf, pageData + page * 4, 4);
-    if (rfid.MIFARE_Ultralight_Write(page, buf, 4) != MFRC522::STATUS_OK) {
+    bool pageOk = false;
+    for (int attempt = 0; attempt < 3 && !pageOk; attempt++) {
+      if (rfid.MIFARE_Ultralight_Write(page, buf, 4) == MFRC522::STATUS_OK) {
+        pageOk = true;
+        break;
+      }
+      delay(4);
+      // Some NTAG cards report an error although the page was written.
+      uint8_t rbuf[18];
+      uint8_t sz = sizeof(rbuf);
+      if (rfid.MIFARE_Read(page, rbuf, &sz) == MFRC522::STATUS_OK &&
+          memcmp(rbuf, buf, 4) == 0) {
+        pageOk = true;
+        break;
+      }
+    }
+    if (!pageOk) {
+      uint8_t rbuf[18];
+      uint8_t sz = sizeof(rbuf);
+      if (rfid.MIFARE_Read(page, rbuf, &sz) == MFRC522::STATUS_OK &&
+          memcmp(rbuf, buf, 4) == 0) {
+        pageOk = true;
+      }
+    }
+    if (!pageOk) {
       DBGF("[NTAG] write page %d FAIL\n", page);
       return false;
     }
+    delay(1);
   }
+  delay(4);
   return true;
 }
 
