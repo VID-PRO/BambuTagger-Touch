@@ -2852,8 +2852,11 @@ bool wifiConnect() {
   DBGF("[WiFi]  Connecting to SSID: %s ...\n", wifiSSID.c_str());
   if (wifiSSID.isEmpty()) return false;
   showStatus2("Connecting WiFi", wifiSSID.c_str());
-  WiFi.mode(WIFI_STA);
+  // Order matters: WiFi.mode(WIFI_STA) copies NetworkManager::getHostname()
+  // into the STA netif (used for the DHCP hostname), so setHostname() must
+  // be called *before* enabling STA mode. Otherwise DHCP announces "esp32-XXXX".
   WiFi.setHostname(HOSTNAME);
+  WiFi.mode(WIFI_STA);
   WiFi.begin(wifiSSID.c_str(), wifiPass.c_str());
   for (int i = 0; i < 24 && WiFi.status() != WL_CONNECTED; i++)
     delay(500);
