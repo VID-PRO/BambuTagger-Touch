@@ -63,6 +63,25 @@ export interface TagInfo {
   filamentLength: number;
   tagSource: TagSource | string;
   tagUrl?: string;
+  // TigerTag extended fields (TigerTag RFID Guide v2.x)
+  tagKind?: string;
+  productId?: number;
+  idType?: number;
+  typeLabel?: string;
+  colorA?: number;
+  color2R?: number;
+  color2G?: number;
+  color2B?: number;
+  color3R?: number;
+  color3G?: number;
+  color3B?: number;
+  tagIndex?: number;
+  tagCount?: number;
+  twinTimestamp?: number;
+  transmissionDistanceRaw?: number;
+  remainingWeight?: number;
+  measureUnit?: string;
+  customMessage?: string;
 }
 
 export interface StatusResponse {

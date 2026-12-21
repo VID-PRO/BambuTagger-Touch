@@ -7,7 +7,7 @@ void drawTagInfo(const TagInfo* t, int) {
   const char* srcLabel;
   switch (t->tagSource) {
     case TAG_SRC_BAMBU:        srcLabel = "Bambu Tag";  break;
-    case TAG_SRC_TIGERTAG:     srcLabel = "TigerTag";   break;
+    case TAG_SRC_TIGERTAG:     srcLabel = t->tagKind[0] ? t->tagKind : "TigerTag"; break;
     case TAG_SRC_OPENSPOOL:    srcLabel = "OpenSpool";  break;
     case TAG_SRC_OPENTAG3D:   srcLabel = "OpenTag3D";  break;
     case TAG_SRC_SPOOLEASE:    srcLabel = "SpoolEase";  break;
@@ -29,7 +29,11 @@ void drawTagInfo(const TagInfo* t, int) {
   snprintf(bufMat, sizeof(bufMat), "%s", t->materialId);
   snprintf(bufUid, sizeof(bufUid), "%02X%02X%02X%02X", t->uid[0], t->uid[1], t->uid[2], t->uid[3]);
   snprintf(bufDia, sizeof(bufDia), "%.2f mm", t->diameter);
-  snprintf(bufWeight, sizeof(bufWeight), "%u g", t->spoolWeight);
+  const char* weightUnit = t->measureUnit[0] ? t->measureUnit : "g";
+  if (t->remainingWeight > 0 && t->remainingWeight != t->spoolWeight)
+    snprintf(bufWeight, sizeof(bufWeight), "%u/%u %s", t->spoolWeight, t->remainingWeight, weightUnit);
+  else
+    snprintf(bufWeight, sizeof(bufWeight), "%u %s", t->spoolWeight, weightUnit);
   snprintf(bufLen, sizeof(bufLen), "%u m", t->filamentLength);
   if (t->maxNozzleTemp > 0) snprintf(bufNoz, sizeof(bufNoz), "%u-%u C", t->minNozzleTemp, t->maxNozzleTemp);
   else snprintf(bufNoz, sizeof(bufNoz), "%u C", t->minNozzleTemp);
@@ -67,13 +71,28 @@ void drawTagInfo(const TagInfo* t, int) {
   lcd.setTextColor(COL_MUTED, COL_BAR);
   lcd.drawString("COLOR", 641, UI_BODY_Y + 16);
   uint16_t swatch = lcd.color565(t->colorR, t->colorG, t->colorB);
-  lcd.fillRoundRect(510, UI_BODY_Y + 28, 262, 136, 10, swatch);
-  lcd.drawRoundRect(510, UI_BODY_Y + 28, 262, 136, 10, COL_DIM);
+  bool hasColor2 = (t->color2R || t->color2G || t->color2B);
+  bool hasColor3 = (t->color3R || t->color3G || t->color3B);
+  bool multiColor = hasColor2 || hasColor3;
+  int swatchH = multiColor ? 86 : 136;
+  lcd.fillRoundRect(510, UI_BODY_Y + 28, 262, swatchH, 10, swatch);
+  lcd.drawRoundRect(510, UI_BODY_Y + 28, 262, swatchH, 10, COL_DIM);
+  if (multiColor) {
+    if (hasColor2) {
+      int w2 = hasColor3 ? 128 : 262;
+      lcd.fillRoundRect(510, UI_BODY_Y + 120, w2, 26, 6, lcd.color565(t->color2R, t->color2G, t->color2B));
+      lcd.drawRoundRect(510, UI_BODY_Y + 120, w2, 26, 6, COL_DIM);
+    }
+    if (hasColor3) {
+      lcd.fillRoundRect(644, UI_BODY_Y + 120, 128, 26, 6, lcd.color565(t->color3R, t->color3G, t->color3B));
+      lcd.drawRoundRect(644, UI_BODY_Y + 120, 128, 26, 6, COL_DIM);
+    }
+  }
   char hex[12];
   snprintf(hex, sizeof(hex), "#%02X%02X%02X", t->colorR, t->colorG, t->colorB);
   lcd.setFont(&fonts::FreeSansBold12pt7b);
   lcd.setTextColor(COL_TEXT, COL_BAR);
-  lcd.drawString(hex, 641, UI_BODY_Y + 186);
+  lcd.drawString(hex, 641, UI_BODY_Y + (multiColor ? 164 : 186));
   lcd.setFont(&fonts::FreeSans9pt7b);
   lcd.setTextColor(COL_ACC, COL_BAR);
   lcd.drawString(srcLabel, 641, UI_BODY_Y + 214);

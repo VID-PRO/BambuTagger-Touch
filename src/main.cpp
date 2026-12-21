@@ -186,6 +186,20 @@ struct TagInfo {
   uint16_t dryTemp;         // °C
   uint16_t dryTime;         // hours
   uint16_t filamentLength;  // metres
+  // -- TigerTag extended fields (TigerTag RFID Guide v2.x) ----------------
+  uint8_t  colorA;              // Color 1 alpha (offset +19)
+  uint8_t  color2R, color2G, color2B; // secondary colour (+36..+38)
+  uint8_t  color3R, color3G, color3B; // tertiary colour (+40..+42)
+  uint32_t productId;           // ID Product (+4): 0xFFFFFFFF = TigerTag, else TigerTag+ catalogue id
+  uint8_t  ttIdType;            // ID Type (+12): 142 = Filament, 173 = Resin
+  uint8_t  ttTagIndex;          // Tag index (+39 high nibble, 0 = unknown)
+  uint8_t  ttTagCount;          // Tag count (+39 low nibble, 0 = unknown)
+  uint32_t twinTimestamp;       // Twin Tag ID & Timestamp (+32): seconds since 2000-01-01 UTC
+  uint16_t transmissionDistanceRaw; // HueForge TD x 10 (+44)
+  uint16_t remainingWeight;     // Measure Available (+76), converted to measureUnit
+  char     measureUnit[8];      // converted unit: "g" or "ml"
+  char     customMessage[29];   // 28-byte UTF-8 custom message (+48), NUL-terminated
+  char     tagKind[16];         // "TigerTag" or "TigerTag+" (only for tagSource == TAG_SRC_TIGERTAG)
   uint8_t raw[MIFARE_BLOCKS][BYTES_PER_BLOCK];
   TagSource tagSource;    // which format was decoded
   char tagUrl[128];       // URL for SpoolEase tags (others: empty)
@@ -400,6 +414,7 @@ static void parseTagBlocks(TagInfo* t) {
   t->colorR = t->raw[5][0];
   t->colorG = t->raw[5][1];
   t->colorB = t->raw[5][2];
+  t->colorA = 0xFF;
 
   // Spool weight   – block 5 bytes 4-5 (little-endian uint16)
   t->spoolWeight = (uint16_t)t->raw[5][4] | ((uint16_t)t->raw[5][5] << 8);
@@ -543,285 +558,7 @@ bool rfidReadBambuTag(TagInfo* t) {
 // ──────────────────────────────────────────────────────────────
 
 // ── TigerTag API database lookup tables ───────────────────────
-struct TigerTagEntry { uint32_t id; const char* label; };
-struct TigerTagMat   { uint32_t id; const char* label; const char* matType; const char* filledType; };
-
-static const TigerTagMat ttMaterials[] = {
-  {18775, "PE-CF", "PE", "CF"},
-  {34944, "PETG-GF", "", ""},
-  {9691, "EVA", "EVA", ""},
-  {49804, "ASA-AF", "ASA", "AF"},
-  {7951, "PETG-rCF", "PETG", "CF"},
-  {11053, "PET-CF", "PET", "CF"},
-  {53890, "PCTG-CF", "PCTG", "CF"},
-  {51636, "PES", "", ""},
-  {18130, "PS", "PS", ""},
-  {9456, "PLA Marble", "PLA", ""},
-  {27676, "ASA-CF", "ASA", "CF"},
-  {30594, "PA-GF", "PA", "GF"},
-  {58142, "TPU-GF", "TPU", "GF"},
-  {24270, "PPS-CF", "PPS", "CF"},
-  {48001, "PLA Wood", "PLA", "Wood"},
-  {56527, "PEI-1010", "PEI-1010", ""},
-  {24116, "TPC", "TPC", ""},
-  {57469, "PETG HF", "PETG", ""},
-  {46591, "PLA+", "PLA", ""},
-  {425, "ABS-CF", "ABS", "CF"},
-  {42962, "PP-GF", "PP", "GF"},
-  {10122, "PEKK-CF", "", ""},
-  {27268, "PCTPE", "PCPTFE", ""},
-  {59328, "PA", "PA", ""},
-  {18703, "PETP", "PET", ""},
-  {33958, "TPE", "TPE", ""},
-  {48310, "PLA-CF", "PLA", "CF"},
-  {31011, "ASA-AERO", "ASA", "AERO"},
-  {27635, "PE", "PE", ""},
-  {42623, "PMMA", "PMMA", ""},
-  {24629, "PLA High Speed", "PLA", ""},
-  {65535, "None", "None", ""},
-  {3368, "PC-ABS", "PC", ""},
-  {50206, "POM", "POM", ""},
-  {43518, "TPU", "TPU", ""},
-  {7649, "PETG HS", "PETG", ""},
-  {45962, "PVB", "PVB", ""},
-  {12216, "PEEK-GF", "", ""},
-  {30884, "PP", "PP", ""},
-  {39944, "PA-CF", "PA", "CF"},
-  {1173, "PA6-GF", "PA6", "GF"},
-  {62335, "PEI-1010-CF", "PEI-1010", "CF"},
-  {51007, "Biopolymer", "", ""},
-  {8394, "Castable Resin", "", ""},
-  {24115, "SEBS", "SEBS", ""},
-  {56666, "PA6", "PA6", ""},
-  {48469, "PEEK-CF", "", ""},
-  {35100, "ASA-GF", "ASA", "GF"},
-  {14508, "PEI-9085", "", ""},
-  {5238, "PETG-PTFE", "PETG", ""},
-  {54568, "ASA+", "ASA", ""},
-  {9483, "PVA", "PVA", ""},
-  {10272, "PSU", "PSU", ""},
-  {41134, "PEI-9085-CF", "", ""},
-  {12844, "ASA", "ASA", ""},
-  {63946, "TPI", "TPI", ""},
-  {55279, "PBT", "PBT", ""},
-  {20073, "PVC", "PVC", ""},
-  {21307, "SBS", "SBS", ""},
-  {8504, "PPA-CF", "PPA", "CF"},
-  {35377, "PEI-9085-GF", "", ""},
-  {38250, "PEI-1010-GF", "", ""},
-  {29815, "PEEK", "PEEK", ""},
-  {38256, "PETG", "PETG", ""},
-  {12878, "CoPE", "", ""},
-  {55418, "PETG-CF", "PETG", "CF"},
-  {61563, "PC-PBT-GF", "PC", "GF"},
-  {34409, "TPS", "TPS", ""},
-  {1680, "PE-GF", "", ""},
-  {59849, "PCL", "", ""},
-  {20588, "PC-CF", "", ""},
-  {15041, "PCTG", "PCTG", ""},
-  {46154, "PPS", "PPS", ""},
-  {3481, "PCTG-GF", "PCTG", "GF"},
-  {46276, "PPA-GF", "PPA", "GF"},
-  {23080, "PAHT", "", ""},
-  {52077, "PET", "PET", ""},
-  {22652, "PAHT-GF", "", ""},
-  {5733, "TPU-AMS", "TPU", ""},
-  {38219, "PLA", "PLA", ""},
-  {22678, "PET-GF", "PET", "GF"},
-  {2053, "PA12-GF", "PA12", "GF"},
-  {12264, "PA6-CF", "PA6", "CF"},
-  {29272, "PA11", "", ""},
-  {51861, "PETG-ESD", "PETG", ""},
-  {47651, "PC-PBT-CF", "PC", "CF"},
-  {20562, "ABS", "ABS", ""},
-  {53970, "PEKK", "PEKK", ""},
-  {18451, "PA11-CF", "", ""},
-  {6605, "PA11-GF", "", ""},
-  {48815, "PAHT-CF", "PAHT", "CF"},
-  {39667, "PA12-CF", "PA12", "CF"},
-  {49074, "ABS-GF", "ABS", "GF"},
-  {55796, "PA12", "PA12", ""},
-  {58498, "PEBA", "PEBA", ""},
-  {61048, "PVDF", "PVDF", ""},
-  {26029, "HIPS", "HIPS", ""},
-  {8345, "PLA+ Silk", "PLA", ""},
-  {13850, "PPA", "PPA", ""},
-  {10738, "PC-PTFE", "PC", "PTFE"},
-  {4587, "PC-PBT", "PC", ""},
-  {10187, "PHA", "PHA", ""},
-  {735, "ABS-AF", "ABS", "AF"},
-  {28110, "SBC", "SBC", ""},
-  {50497, "PP-CF", "PP", "CF"},
-  {30458, "PC", "PC", ""},
-  {10478, "Castable Filament", "", ""},
-  {48047, "TPU High Speed", "TPU", ""},
-  {18922, "PLA-ESD", "PLA", ""},
-  {11506, "PLA-AERO", "PLA", "AERO"},
-  {49152, "PPSU", "PPSU", ""},
-  {10602, "PLA Silk", "PLA", ""},
-  {34049, "BVOH", "BVOH", ""},
-};
-static const int ttMaterialsCount = 113;
-
-static const TigerTagEntry ttBrands[] = {
-  {1, "Atome3D"},
-  {1068, "SainSmart"},
-  {1120, "Proto-Pasta"},
-  {1421, "3DJake"},
-  {2517, "Smart Materials 3D"},
-  {2833, "Xstrand"},
-  {3132, "Hatchbox"},
-  {3924, "FiloAlfa"},
-  {4011, "QIDI Tech"},
-  {4048, "Owa"},
-  {4344, "MatterHackers"},
-  {4356, "Landu"},
-  {4565, "Valment"},
-  {4700, "Filforme"},
-  {6305, "Markforged"},
-  {7432, "Aliz"},
-  {7674, "Extrudr"},
-  {7812, "Jayo"},
-  {7980, "Fillamentum"},
-  {8182, "Fiberlogy"},
-  {8303, "GST3D"},
-  {8384, "Taulman3D"},
-  {8496, "CaiLab"},
-  {8586, "NinjaTek"},
-  {8675, "SOVB 3D"},
-  {8756, "BlueCast"},
-  {8921, "Duramic 3D"},
-  {8990, "Ice Filaments"},
-  {9192, "3D Solutech"},
-  {9299, "FDPlast"},
-  {9394, "Gizmo Dorks"},
-  {9596, "Ziro"},
-  {9798, "AMOLEN"},
-  {11379, "Filaments.ca"},
-  {11429, "3D4Makers"},
-  {11501, "InnovateFil"},
-  {12345, "MakerBot"},
-  {12498, "Forshape"},
-  {12635, "Snapmaker"},
-  {13667, "RS Pro"},
-  {14250, "Jessie (Printed Solid)"},
-  {14982, "3D-Fuel"},
-  {15899, "Kimya"},
-  {15962, "Anycubic"},
-  {18629, "PrintoMax 3D"},
-  {19265, "CC3D"},
-  {19961, "Rosa3D"},
-  {20523, "Raise3D"},
-  {20851, "Tronxy"},
-  {22652, "Spectrum"},
-  {23181, "ArianePlast"},
-  {23456, "Monoprice"},
-  {24363, "Tecbears"},
-  {26379, "Formlabs"},
-  {26595, "Sovol"},
-  {26956, "Creality"},
-  {28055, "TAGin3D"},
-  {28136, "Polar Filament"},
-  {28940, "Eryone"},
-  {28988, "KINGROON"},
-  {29045, "Yousu"},
-  {29302, "IIIDMAX"},
-  {31438, "Wondermaker"},
-  {32348, "Addnorth"},
-  {32587, "Amazon"},
-  {33566, "Siraya Tech"},
-  {33594, "DEEPLEE"},
-  {33788, "Verbatim"},
-  {34567, "Push Plastic"},
-  {34597, "EconoFil"},
-  {35123, "Bambu Lab"},
-  {35501, "Zortrax"},
-  {35857, "Nobufil"},
-  {35882, "Phrozen"},
-  {36702, "Tianse"},
-  {37434, "Winkle"},
-  {38533, "Lotactree"},
-  {39002, "GreenGate3D"},
-  {39382, "Longer"},
-  {39652, "3DXTech"},
-  {41847, "OneFil"},
-  {41932, "Jamg He"},
-  {42911, "UltiMaker"},
-  {44630, "NIT"},
-  {45670, "Panchroma"},
-  {45678, "Atomic Filament"},
-  {46010, "AceAddity"},
-  {46203, "Overture"},
-  {46392, "Prusament"},
-  {47560, "Wanhao"},
-  {47930, "eSun"},
-  {48261, "Gsun3D"},
-  {48804, "R3D"},
-  {49784, "GIANTARN"},
-  {50311, "G3D Pro"},
-  {50604, "Polymaker"},
-  {51139, "FusRock"},
-  {51443, "BASF"},
-  {51857, "Sunlu"},
-  {52222, "ColorFabb"},
-  {52467, "Geeetech"},
-  {52757, "Yumi"},
-  {53043, "FormFutura"},
-  {53640, "Magigoo"},
-  {53856, "Lattice Medical"},
-  {54112, "Kexcelled"},
-  {55229, "Filament PM"},
-  {55763, "Nanovia"},
-  {55869, "Biqu"},
-  {56780, "Fiberon"},
-  {56789, "Coex 3D"},
-  {57209, "FrancoFil"},
-  {57632, "ELEGOO"},
-  {58231, "IC3D"},
-  {58410, "AzureFilm"},
-  {58972, "Tinmorry"},
-  {59597, "Filamentive"},
-  {60882, "Recreus"},
-  {62436, "Ambrosia"},
-  {63024, "Multicomp Pro"},
-  {63340, "Flashforge"},
-  {65535, "Generic"},
-};
-static const int ttBrandsCount = 122;
-
-static const TigerTagEntry ttAspects[] = {
-  {0, "-"},
-  {21, "Clear"},
-  {24, "Tricolor"},
-  {64, "Glitter"},
-  {67, "Translucent"},
-  {91, "Glow in the Dark"},
-  {92, "Silk"},
-  {97, "Lithophane"},
-  {104, "Basic"},
-  {123, "Wood"},
-  {126, "Pearl"},
-  {129, "Gloss"},
-  {134, "Satin"},
-  {145, "Rainbow"},
-  {168, "Thermoreactif"},
-  {173, "Stone"},
-  {216, "Neon"},
-  {220, "Pastel"},
-  {226, "Metal"},
-  {232, "Marble"},
-  {238, "Carbon"},
-  {247, "Matt"},
-  {252, "Bicolor"},
-  {255, "None"},
-};
-static const int ttAspectsCount = 24;
-
-struct TigerTagDiam { uint8_t id; float mm; };
-static const TigerTagDiam ttDiameters[] = {
-  {56, 1.75f}, {221, 2.85f}
-};
-static const int ttDiametersCount = 2;
+#include "tigertag_tables.h"
 
 // ── Lookup helpers ─────────────────────────────────────────────
 static const char* ttLookupMaterialLabel(uint16_t id) {
@@ -853,6 +590,59 @@ static float ttLookupDiameter(uint8_t id) {
   for (int i = 0; i < ttDiametersCount; i++)
     if (ttDiameters[i].id == id) return ttDiameters[i].mm;
   return 1.75f;
+}
+static const char* ttLookupTypeLabel(uint8_t id) {
+  for (int i = 0; i < ttTypesCount; i++)
+    if ((uint8_t)ttTypes[i].id == id) return ttTypes[i].label;
+  return "";
+}
+// Convert a raw TigerTag measure value with its ID Unit to a base unit:
+// weights -> grams, volumes -> millilitres. Unknown/unset units default to g.
+static float ttConvertMeasure(uint32_t raw, uint8_t unitId, char* unitOut, size_t unitOutSize) {
+  const char* label = "";
+  for (int i = 0; i < ttUnitsCount; i++)
+    if ((uint8_t)ttUnits[i].id == unitId) { label = ttUnits[i].label; break; }
+  float v = (float)raw;
+  const char* out = "g";
+  if (strcmp(label, "mg") == 0)      { v /= 1000.0f; out = "g"; }
+  else if (strcmp(label, "kg") == 0) { v *= 1000.0f; out = "g"; }
+  else if (strcmp(label, "g") == 0)  { out = "g"; }
+  else if (strcmp(label, "ml") == 0) { out = "ml"; }
+  else if (strcmp(label, "cl") == 0) { v *= 10.0f; out = "ml"; }
+  else if (strcmp(label, "L") == 0)  { v *= 1000.0f; out = "ml"; }
+  else if (label[0])                 { out = label; }
+  if (unitOut && unitOutSize) {
+    strncpy(unitOut, out, unitOutSize - 1);
+    unitOut[unitOutSize - 1] = '\0';
+  }
+  return v;
+}
+static uint16_t ttClampU16(float v) {
+  if (v < 0.0f) return 0;
+  if (v > 65535.0f) return 65535;
+  return (uint16_t)(v + 0.5f);
+}
+// Copy a fixed-size NUL/space padded UTF-8 field (e.g. the 28-byte custom
+// message) without cutting a multi-byte character in half.
+static void copyUtf8Field(char* dst, size_t dstSize, const uint8_t* src, size_t srcLen) {
+  if (!dstSize) return;
+  size_t maxLen = srcLen < dstSize - 1 ? srcLen : dstSize - 1;
+  size_t n = 0;
+  while (n < maxLen && src[n] != 0) n++;
+  while (n > 0 && src[n - 1] == ' ') n--;
+  if (n > 0) {
+    size_t start = n;
+    while (start > 0 && (src[start - 1] & 0xC0) == 0x80) start--;
+    if (start > 0) {
+      uint8_t lead = src[start - 1];
+      size_t seq = (lead >= 0xF0) ? 4 : (lead >= 0xE0) ? 3 : (lead >= 0xC0) ? 2 : 1;
+      if (start - 1 + seq > n) n = start - 1;  // incomplete trailing sequence
+    } else {
+      n = 0;  // stray continuation bytes
+    }
+  }
+  memcpy(dst, src, n);
+  dst[n] = '\0';
 }
 
 // ── NTAG raw-page reader constants ────────────────────────────
@@ -934,17 +724,24 @@ static int ndefParseRecords(const uint8_t* buf, int nPages,
 static bool tryParseTigerTag(const uint8_t* buf, int nPages, TagInfo* t) {
   if (nPages < TT_MIN_READ_PAGES) return false;
   const uint8_t* ud = buf + TT_USER_BYTE_START;
+  const int udLen = nPages * 4 - TT_USER_BYTE_START;  // >= 100 bytes with TT_MIN_READ_PAGES
 
   uint32_t tagId = ((uint32_t)ud[0] << 24) | ((uint32_t)ud[1] << 16)
                  | ((uint32_t)ud[2] <<  8) |            ud[3];
   if (tagId != 0x5BF59264UL && tagId != 0xBC0FCB97UL) return false;
 
+  // TigerTag+ is defined by a catalogue ID Product != 0xFFFFFFFF (not by
+  // the format id and not by a signature).
+  uint32_t productId = ((uint32_t)ud[4] << 24) | ((uint32_t)ud[5] << 16)
+                     | ((uint32_t)ud[6] <<  8) |            ud[7];
+  uint8_t  idType  = ud[12];                       // 142 = Filament, 173 = Resin
+  bool     resin   = (idType == 173);
   uint16_t matId   = ((uint16_t)ud[ 8] << 8) | ud[ 9];
   uint8_t  asp1Id  = ud[10];
   uint8_t  asp2Id  = ud[11];
-  uint8_t  diamId  = ud[13];
   uint16_t brandId = ((uint16_t)ud[14] << 8) | ud[15];
-  uint8_t  r = ud[16], g = ud[17], b = ud[18];
+  uint8_t  r = ud[16], g = ud[17], b = ud[18], a = ud[19];
+
   uint32_t wRaw = ((uint32_t)ud[20] << 16) | ((uint32_t)ud[21] << 8) | ud[22];
   uint8_t  unitId  = ud[23];
   uint16_t tMin    = ((uint16_t)ud[24] << 8) | ud[25];
@@ -953,6 +750,8 @@ static bool tryParseTigerTag(const uint8_t* buf, int nPages, TagInfo* t) {
   uint8_t  dryTm   = ud[29];
   uint8_t  bTMin   = ud[30];
   uint8_t  bTMax   = ud[31];
+  uint32_t twinTs  = ((uint32_t)ud[32] << 24) | ((uint32_t)ud[33] << 16)
+                   | ((uint32_t)ud[34] <<  8) |            ud[35];
 
   const char* matType    = ttLookupMaterialType(matId);
   const char* filledType = ttLookupFilledType(matId);
@@ -960,7 +759,6 @@ static bool tryParseTigerTag(const uint8_t* buf, int nPages, TagInfo* t) {
   const char* brandName  = ttLookupBrand(brandId);
   const char* asp1Label  = ttLookupAspect(asp1Id);
   const char* asp2Label  = ttLookupAspect(asp2Id);
-  float       diamMm     = ttLookupDiameter(diamId);
 
   if (filledType[0] && matType[0])
     snprintf(t->filamentType, sizeof(t->filamentType), "%s-%s", matType, filledType);
@@ -978,16 +776,55 @@ static bool tryParseTigerTag(const uint8_t* buf, int nPages, TagInfo* t) {
   else if (a1)   snprintf(t->detailedType, sizeof(t->detailedType), "%s", asp1Label);
   else if (a2)   snprintf(t->detailedType, sizeof(t->detailedType), "%s", asp2Label);
 
-  snprintf(t->variantId,  sizeof(t->variantId),  "%s", brandName);
-  snprintf(t->materialId, sizeof(t->materialId), "%s", matLabel);
+  if (strcmp(brandName, "?") == 0) snprintf(t->variantId, sizeof(t->variantId), "%u", brandId);
+  else                             snprintf(t->variantId, sizeof(t->variantId), "%s", brandName);
+  if (strcmp(matLabel, "?") == 0)  snprintf(t->materialId, sizeof(t->materialId), "%u", matId);
+  else                             snprintf(t->materialId, sizeof(t->materialId), "%s", matLabel);
 
-  t->colorR = r; t->colorG = g; t->colorB = b;
-  t->diameter = diamMm;
+  t->colorR = r; t->colorG = g; t->colorB = b; t->colorA = a;
+  t->color2R = t->color2G = t->color2B = 0;
+  t->color3R = t->color3G = t->color3B = 0;
+  t->transmissionDistanceRaw = 0;
+  t->ttTagIndex = t->ttTagCount = 0;
+  if (!resin) {
+    t->diameter = ttLookupDiameter(ud[13]);
+    if (udLen >= 40) {
+      t->color2R = ud[36]; t->color2G = ud[37]; t->color2B = ud[38];
+      t->ttTagIndex = ud[39] >> 4;
+      t->ttTagCount = ud[39] & 0x0F;
+    }
+    if (udLen >= 43) {
+      t->color3R = ud[40]; t->color3G = ud[41]; t->color3B = ud[42];
+    }
+    if (udLen >= 46) {
+      t->transmissionDistanceRaw = ((uint16_t)ud[44] << 8) | ud[45];
+    }
+  } else {
+    t->diameter = 0.0f;  // ud[13] is Mix Time on a resin chip, not a diameter
+    if (udLen >= 40) {
+      t->ttTagIndex = ud[39] >> 4;
+      t->ttTagCount = ud[39] & 0x0F;
+    }
+  }
 
-  float wG = (float)wRaw;
-  if (unitId == 35)      wG *= 1000.0f;
-  else if (unitId == 10) wG /= 1000.0f;
-  t->spoolWeight = (uint16_t)wG;
+  // Measure (total at +20) and Measure Available (remaining at +76) share
+  // the ID Unit byte at +23.
+  char unit[8] = {0};
+  t->spoolWeight = ttClampU16(ttConvertMeasure(wRaw, unitId, unit, sizeof(unit)));
+  strncpy(t->measureUnit, unit, sizeof(t->measureUnit) - 1);
+  t->measureUnit[sizeof(t->measureUnit) - 1] = '\0';
+  uint32_t availRaw = 0;
+  if (udLen >= 79)
+    availRaw = ((uint32_t)ud[76] << 16) | ((uint32_t)ud[77] << 8) | ud[78];
+  t->remainingWeight = availRaw ? ttClampU16(ttConvertMeasure(availRaw, unitId, nullptr, 0)) : 0;
+
+  t->productId = productId;
+  t->ttIdType  = idType;
+  t->twinTimestamp = twinTs;
+  snprintf(t->tagKind, sizeof(t->tagKind), "%s",
+           productId == 0xFFFFFFFFUL ? "TigerTag" : "TigerTag+");
+  t->customMessage[0] = '\0';
+  if (udLen >= 76) copyUtf8Field(t->customMessage, sizeof(t->customMessage), ud + 48, 28);
 
   t->minNozzleTemp = tMin;
   t->maxNozzleTemp = tMax;
@@ -1032,6 +869,7 @@ static bool tryParseOpenSpool(const NdefRecord* recs, int nRecs, TagInfo* t) {
     t->colorR = (cv >> 16) & 0xFF;
     t->colorG = (cv >>  8) & 0xFF;
     t->colorB =  cv        & 0xFF;
+    t->colorA = 0xFF;
 
     t->diameter      = diam;
     t->spoolWeight   = (uint16_t)weight;
@@ -1105,7 +943,7 @@ static bool tryParseOpenTag3D(const NdefRecord* recs, int nRecs, TagInfo* t) {
     snprintf(t->variantId,       sizeof(t->variantId),       "%s", clrName[0] ? clrName : brand);
     snprintf(t->materialId,      sizeof(t->materialId),      "%s", brand);
 
-    t->colorR = r; t->colorG = g; t->colorB = b;
+    t->colorR = r; t->colorG = g; t->colorB = b; t->colorA = 0xFF;
     t->diameter = diam / 1000.0f;
     t->spoolWeight = wg;
     t->minNozzleTemp = pt; t->maxNozzleTemp = pt + 10;
@@ -1219,23 +1057,31 @@ static void buildTigerTag(uint16_t matId, uint16_t brandId,
   ntagWriteBuf[base +  1] = (tagId >> 16) & 0xFF;
   ntagWriteBuf[base +  2] = (tagId >>  8) & 0xFF;
   ntagWriteBuf[base +  3] =  tagId        & 0xFF;
+  // ID Product = 0xFFFFFFFF (standard TigerTag, not a catalogue product)
+  ntagWriteBuf[base +  4] = 0xFF;
+  ntagWriteBuf[base +  5] = 0xFF;
+  ntagWriteBuf[base +  6] = 0xFF;
+  ntagWriteBuf[base +  7] = 0xFF;
   // Material ID  (offset 8, uint16 big-endian)
   ntagWriteBuf[base +  8] = (matId >> 8) & 0xFF;
   ntagWriteBuf[base +  9] =  matId       & 0xFF;
+  // ID Type (offset 12): 0x8E = 142 = Filament
+  ntagWriteBuf[base + 12] = 142;
   // Diameter (offset 13)
   ntagWriteBuf[base + 13] = (diamMm >= 2.85f) ? 221 : 56;
   // Brand ID (offset 14, uint16 big-endian)
   ntagWriteBuf[base + 14] = (brandId >> 8) & 0xFF;
   ntagWriteBuf[base + 15] =  brandId       & 0xFF;
-  // Color (offset 16-18, RGB)
+  // Color 1 RGBA (offset 16-19)
   ntagWriteBuf[base + 16] = r;
   ntagWriteBuf[base + 17] = g;
   ntagWriteBuf[base + 18] = b;
-  // Weight (offset 20-22, 3 bytes big-endian, unit grams)
+  ntagWriteBuf[base + 19] = 0xFF;
+  // Measure (offset 20-22, 3 bytes big-endian) + ID Unit (offset 23)
   ntagWriteBuf[base + 20] = (weightG >> 16) & 0xFF;
   ntagWriteBuf[base + 21] = (weightG >>  8) & 0xFF;
   ntagWriteBuf[base + 22] =  weightG        & 0xFF;
-  ntagWriteBuf[base + 23] = 35;  // unit: grams (35)
+  ntagWriteBuf[base + 23] = 21;  // unit: 21 = g (spec id_measure_unit)
   // Temperatures (offset 24-31)
   ntagWriteBuf[base + 24] = (tMin >> 8) & 0xFF;
   ntagWriteBuf[base + 25] =  tMin       & 0xFF;
@@ -1245,7 +1091,12 @@ static void buildTigerTag(uint16_t matId, uint16_t brandId,
   ntagWriteBuf[base + 29] = 6;
   ntagWriteBuf[base + 30] = 55;
   ntagWriteBuf[base + 31] = 60;
-  ntagWritePages = 19;
+  // Measure Available (remaining quantity, offset 76-78) = full spool at write time
+  ntagWriteBuf[base + 76] = (weightG >> 16) & 0xFF;
+  ntagWriteBuf[base + 77] = (weightG >>  8) & 0xFF;
+  ntagWriteBuf[base + 78] =  weightG        & 0xFF;
+  ntagWriteBuf[base + 79] = 0x00;
+  ntagWritePages = 24;
 }
 
 // ── OpenSpool NDEF encoder ─────────────────────────────────────
@@ -2911,6 +2762,27 @@ static void tagInfoToJson(JsonObject obj, const TagInfo* t) {
     };
     obj["tagSource"] = srcNames[(int)t->tagSource];
     if (t->tagUrl[0]) obj["tagUrl"] = t->tagUrl;
+  }
+  if (t->tagSource == TAG_SRC_TIGERTAG) {
+    obj["tagKind"] = t->tagKind[0] ? t->tagKind : "TigerTag";
+    obj["productId"] = t->productId;
+    obj["idType"] = t->ttIdType;
+    const char* typeLabel = ttLookupTypeLabel(t->ttIdType);
+    if (typeLabel[0]) obj["typeLabel"] = typeLabel;
+    obj["colorA"] = t->colorA;
+    obj["color2R"] = t->color2R;
+    obj["color2G"] = t->color2G;
+    obj["color2B"] = t->color2B;
+    obj["color3R"] = t->color3R;
+    obj["color3G"] = t->color3G;
+    obj["color3B"] = t->color3B;
+    obj["tagIndex"] = t->ttTagIndex;
+    obj["tagCount"] = t->ttTagCount;
+    obj["twinTimestamp"] = t->twinTimestamp;
+    obj["transmissionDistanceRaw"] = t->transmissionDistanceRaw;
+    obj["remainingWeight"] = t->remainingWeight;
+    obj["measureUnit"] = t->measureUnit[0] ? t->measureUnit : "g";
+    if (t->customMessage[0]) obj["customMessage"] = t->customMessage;
   }
 }
 

@@ -66,6 +66,24 @@ export function tagSourceLabel(source: string): string {
   return TAG_SOURCES[(source || '').toLowerCase()] || source || 'Unbekannt';
 }
 
+/** TigerTag catalogue product id: 0xFFFFFFFF means standard TigerTag. */
+export function formatTigerTagProductId(productId?: number): string | null {
+  if (productId === undefined || productId === null || (productId >>> 0) === 0xFFFFFFFF) return null;
+  return `0x${(productId >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
+}
+
+/** TigerTag twin tag timestamp: seconds since 2000-01-01 UTC. */
+export function formatTigerTagDate(timestamp?: number): string | null {
+  if (!timestamp || timestamp <= 0) return null;
+  const d = new Date(Date.UTC(2000, 0, 1) + timestamp * 1000);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+}
+
+export function formatTransmissionDistance(raw?: number): string | null {
+  if (!raw) return null;
+  return (raw / 10).toFixed(1);
+}
+
 export function filenameFromPath(path: string): string {
   const p = path.replace(/\/+$/, '');
   const i = p.lastIndexOf('/');
