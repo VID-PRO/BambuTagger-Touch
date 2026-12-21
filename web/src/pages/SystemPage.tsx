@@ -181,7 +181,7 @@ export function SystemPage() {
           <MetaRow label="Marken" value={tt?.loaded?.brands ? `${tt.counts.brands} / ${tt.total.brands}` : String(tt?.total?.brands ?? 200)} />
           <MetaRow label="Materialien" value={tt?.loaded?.materials ? `${tt.counts.materials} / ${tt.total.materials}` : String(tt?.total?.materials ?? 117)} />
           <MetaRow label="Aspekte" value={tt?.loaded?.aspects ? `${tt.counts.aspects} / ${tt.total.aspects}` : String(tt?.total?.aspects ?? 25)} />
-          <MetaRow label="Signaturprüfung" value="ECDSA-P256 · offline (TigerTag+ Certified)" />
+          <MetaRow label="Signaturprüfung" value="ECDSA-P256 · lokal geprüft (TigerTag+ Certified)" />
         </div>
         <p className="muted small">
           Die Referenztabellen werden stündlich nur bei Änderungen aktualisiert. Ohne WLAN bleiben die eingebetteten
