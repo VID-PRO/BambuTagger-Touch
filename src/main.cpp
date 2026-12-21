@@ -1092,6 +1092,7 @@ static bool rfidWriteNTAGPages(const uint8_t* pageData, int nPages) {
 // Fills ntagWriteBuf[0..59] (pages 4-18) and sets ntagWritePages=19.
 // All multi-byte values are big-endian as per TigerTag spec.
 static void buildTigerTag(uint16_t matId, uint16_t brandId,
+                           uint8_t asp1Id, uint8_t asp2Id,
                            uint8_t r, uint8_t g, uint8_t b,
                            uint16_t weightG, float diamMm,
                            uint16_t tMin, uint16_t tMax) {
@@ -1111,6 +1112,9 @@ static void buildTigerTag(uint16_t matId, uint16_t brandId,
   // Material ID  (offset 8, uint16 big-endian)
   ntagWriteBuf[base +  8] = (matId >> 8) & 0xFF;
   ntagWriteBuf[base +  9] =  matId       & 0xFF;
+  // Sub Type: two aspect IDs (offset 10-11); 0 = none
+  ntagWriteBuf[base + 10] = asp1Id;
+  ntagWriteBuf[base + 11] = asp2Id;
   // ID Type (offset 12): 0x8E = 142 = Filament
   ntagWriteBuf[base + 12] = 142;
   // Diameter (offset 13)
@@ -1141,6 +1145,71 @@ static void buildTigerTag(uint16_t matId, uint16_t brandId,
   ntagWriteBuf[base + 76] = (weightG >> 16) & 0xFF;
   ntagWriteBuf[base + 77] = (weightG >>  8) & 0xFF;
   ntagWriteBuf[base + 78] =  weightG        & 0xFF;
+  ntagWriteBuf[base + 79] = 0x00;
+  ntagWritePages = 24;
+}
+
+struct CatalogProduct {
+  uint32_t id;
+  uint16_t brandId, matId;
+  uint8_t idType, asp1, asp2, unit;
+  uint8_t colorR, colorG, colorB, colorA;
+  uint32_t measure;
+  uint16_t data1, data2, data3, data4, data5, data6, data7;
+  char title[64];
+  char brand[32];
+  char material[24];
+};
+
+// TigerTag+ writer for an official product from the TigerTag catalogue.
+// The product id is written from the catalogue (unsigned, so TigerTag+ but
+// not "Certified"); all RFID_Data fields come from the catalogue entry.
+static void buildTigerTagProduct(const CatalogProduct& p) {
+  memset(ntagWriteBuf, 0, NTAG_MAX_PAGES * 4);
+  int base = TT_USER_BYTE_START;
+  uint32_t tagId = 0x5BF59264UL;
+  ntagWriteBuf[base +  0] = (tagId >> 24) & 0xFF;
+  ntagWriteBuf[base +  1] = (tagId >> 16) & 0xFF;
+  ntagWriteBuf[base +  2] = (tagId >>  8) & 0xFF;
+  ntagWriteBuf[base +  3] =  tagId        & 0xFF;
+  // ID Product (catalogue product id -> TigerTag+)
+  ntagWriteBuf[base +  4] = (p.id >> 24) & 0xFF;
+  ntagWriteBuf[base +  5] = (p.id >> 16) & 0xFF;
+  ntagWriteBuf[base +  6] = (p.id >>  8) & 0xFF;
+  ntagWriteBuf[base +  7] =  p.id        & 0xFF;
+  // Material, aspects, product type
+  ntagWriteBuf[base +  8] = (p.matId >> 8) & 0xFF;
+  ntagWriteBuf[base +  9] =  p.matId       & 0xFF;
+  ntagWriteBuf[base + 10] = p.asp1;
+  ntagWriteBuf[base + 11] = p.asp2;
+  ntagWriteBuf[base + 12] = p.idType ? p.idType : 142;
+  // Diameter id (data1), brand id
+  ntagWriteBuf[base + 13] = p.data1 & 0xFF;
+  ntagWriteBuf[base + 14] = (p.brandId >> 8) & 0xFF;
+  ntagWriteBuf[base + 15] =  p.brandId       & 0xFF;
+  // RGBA
+  ntagWriteBuf[base + 16] = p.colorR;
+  ntagWriteBuf[base + 17] = p.colorG;
+  ntagWriteBuf[base + 18] = p.colorB;
+  ntagWriteBuf[base + 19] = p.colorA ? p.colorA : 0xFF;
+  // Measure + unit
+  ntagWriteBuf[base + 20] = (p.measure >> 16) & 0xFF;
+  ntagWriteBuf[base + 21] = (p.measure >>  8) & 0xFF;
+  ntagWriteBuf[base + 22] =  p.measure        & 0xFF;
+  ntagWriteBuf[base + 23] = p.unit ? p.unit : 21;
+  // Temperatures / drying / bed (data2..data7)
+  ntagWriteBuf[base + 24] = (p.data2 >> 8) & 0xFF;
+  ntagWriteBuf[base + 25] =  p.data2       & 0xFF;
+  ntagWriteBuf[base + 26] = (p.data3 >> 8) & 0xFF;
+  ntagWriteBuf[base + 27] =  p.data3       & 0xFF;
+  ntagWriteBuf[base + 28] = p.data4 & 0xFF;
+  ntagWriteBuf[base + 29] = p.data5 & 0xFF;
+  ntagWriteBuf[base + 30] = p.data6 & 0xFF;
+  ntagWriteBuf[base + 31] = p.data7 & 0xFF;
+  // Measure Available = full spool
+  ntagWriteBuf[base + 76] = (p.measure >> 16) & 0xFF;
+  ntagWriteBuf[base + 77] = (p.measure >>  8) & 0xFF;
+  ntagWriteBuf[base + 78] =  p.measure        & 0xFF;
   ntagWriteBuf[base + 79] = 0x00;
   ntagWritePages = 24;
 }

@@ -32,6 +32,8 @@ void enterFatBrowser();
 static void processCreateOpenTag3D();
 static void processCreateOpenSpool();
 static void processCreateTigerTag();
+static void processCreateTigerTagCustom();
+static void processCreateTigerTagCatalog();
 
 void drawFatBrowser() {
   g_navTab = 2;
@@ -420,6 +422,11 @@ static void countDumpFiles(const String& path, int& count) {
 #define PICK_SCROLL_X   776
 #define PICK_SCROLL_W   10
 
+struct PickListItem { uint32_t id; const char* label; const char* extra1; const char* extra2; };
+static PickListItem pickItems[256];
+static int  pickItemCount = 0;
+static const char* pickSearchHint = "Search materials...";
+static const char* pickListNoun = "materials";
 static int  pickMatFiltered[256];
 static int  pickMatFilteredCount = 0;
 static char pickMatQuery[32] = "";
@@ -453,10 +460,10 @@ static bool pickQueryMatches(const char* query, const char* label, const char* m
 }
 static void pickBuildFilter() {
   pickMatFilteredCount = 0;
-  for (int i = 0; i < ttMaterialsCount && pickMatFilteredCount < (int)(sizeof(pickMatFiltered) / sizeof(pickMatFiltered[0])); i++) {
+  for (int i = 0; i < pickItemCount && pickMatFilteredCount < (int)(sizeof(pickMatFiltered) / sizeof(pickMatFiltered[0])); i++) {
     if (!pickMatQuery[0] ||
-        pickQueryMatches(pickMatQuery, ttMaterials[i].label, ttMaterials[i].matType,
-                         ttMaterials[i].filledType, ttMaterials[i].id)) {
+        pickQueryMatches(pickMatQuery, pickItems[i].label, pickItems[i].extra1,
+                         pickItems[i].extra2, pickItems[i].id)) {
       pickMatFiltered[pickMatFilteredCount++] = i;
     }
   }
@@ -472,13 +479,13 @@ static void pickDrawSearchBar(int width) {
   } else {
     lcd.setFont(&fonts::FreeSans9pt7b);
     lcd.setTextColor(COL_MUTED, COL_BAR);
-    lcd.drawString("Search materials...", LIST_X + 14, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
+    lcd.drawString(pickSearchHint, LIST_X + 14, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
   }
 }
 static void pickRedrawList(const char* title, int scrollPx) {
   g_navTab = 2;
   char st[48];
-  snprintf(st, sizeof(st), "%d / %d materials  -  swipe to scroll", pickMatFilteredCount, ttMaterialsCount);
+  snprintf(st, sizeof(st), "%d / %d %s  -  swipe to scroll", pickMatFilteredCount, pickItemCount, pickListNoun);
   uiSetStatus(st, COL_ACC);
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader(title);
@@ -496,14 +503,14 @@ static void pickRedrawList(const char* title, int scrollPx) {
     int y = PICK_ROW_Y0 + r * PICK_ROW_H - scrollPx;
     if (y >= PICK_ROW_Y0 + PICK_ROWS_H) break;
     int idx = pickMatFiltered[r];
-    uiRow(LIST_X, y, LIST_BTN_W, PICK_BTN_H, ttMaterials[idx].label, r == first, false, false);
+    uiRow(LIST_X, y, LIST_BTN_W, PICK_BTN_H, pickItems[idx].label, r == first, false, false);
   }
   lcd.clearClipRect();
   if (pickMatFilteredCount == 0) {
     lcd.setFont(&fonts::FreeSansBold12pt7b);
     lcd.setTextDatum(MC_DATUM);
     lcd.setTextColor(COL_MUTED, COL_BG);
-    lcd.drawString("No materials match", LCD_WIDTH / 2, PICK_ROW_Y0 + PICK_ROWS_H / 2);
+    lcd.drawString("No matches", LCD_WIDTH / 2, PICK_ROW_Y0 + PICK_ROWS_H / 2);
   }
   if (pickMatFilteredCount > PICK_VIS_ROWS) {
     int maxScroll = (pickMatFilteredCount - PICK_VIS_ROWS) * PICK_ROW_H;
@@ -534,6 +541,9 @@ static const int kbBottomX[5] = { 14, 232, 360, 488, 646 };
 static const int kbBottomW[5] = { 210, 120, 120, 150, 140 };
 static const char* const kbBottomL[5] = { "SPACE", "DEL", "CLR", "CANCEL", "OK" };
 static const int kbBottomC[5] = { KB_SPACE, KB_DEL, KB_CLR, KB_CANCEL, KB_OK };
+static char* kbEditBuf = pickMatQuery;
+static size_t kbEditCap = sizeof(pickMatQuery);
+static const char* kbEditTitle = "Search Materials";
 
 static void kbDrawQuery() {
   int width = LCD_WIDTH - 2 * LIST_X;
@@ -541,9 +551,9 @@ static void kbDrawQuery() {
   lcd.drawRoundRect(LIST_X, PICK_SEARCH_Y, width, PICK_SEARCH_H, 8, COL_BORDER);
   lcd.setFont(&fonts::FreeSansBold12pt7b);
   lcd.setTextDatum(ML_DATUM);
-  if (pickMatQuery[0]) {
+  if (kbEditBuf[0]) {
     lcd.setTextColor(COL_TEXT, COL_BAR);
-    lcd.drawString(pickMatQuery, LIST_X + 16, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
+    lcd.drawString(kbEditBuf, LIST_X + 16, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
   } else {
     lcd.setTextColor(COL_MUTED, COL_BAR);
     lcd.drawString("Type to search...", LIST_X + 16, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
@@ -552,9 +562,9 @@ static void kbDrawQuery() {
 }
 static void kbDrawAll() {
   g_navTab = 2;
-  uiSetStatus("Search material", COL_ACC);
+  uiSetStatus(kbEditTitle, COL_ACC);
   lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("Search Materials");
+  drawStatusBar(); drawSubHeader(kbEditTitle);
   kbDrawQuery();
   for (int r = 0; r < 4; r++) {
     int n = (int)strlen(kbRows[r]);
@@ -594,10 +604,10 @@ static int kbHitKey(int tx, int ty) {
   return KB_NONE;
 }
 static bool kbAppendChar(char c) {
-  size_t len = strlen(pickMatQuery);
-  if (len + 1 >= sizeof(pickMatQuery)) return false;
-  pickMatQuery[len] = c;
-  pickMatQuery[len + 1] = '\0';
+  size_t len = strlen(kbEditBuf);
+  if (len + 1 >= kbEditCap) return false;
+  kbEditBuf[len] = c;
+  kbEditBuf[len + 1] = '\0';
   return true;
 }
 // Returns true when OK is pressed, false on CANCEL.
@@ -618,11 +628,11 @@ static bool editSearchQuery() {
         if (kbAppendChar(' ')) kbDrawQuery();
         action = KB_NONE;
       } else if (action == KB_DEL) {
-        size_t len = strlen(pickMatQuery);
-        if (len > 0) { pickMatQuery[len - 1] = '\0'; kbDrawQuery(); }
+        size_t len = strlen(kbEditBuf);
+        if (len > 0) { kbEditBuf[len - 1] = '\0'; kbDrawQuery(); }
         action = KB_NONE;
       } else if (action == KB_CLR) {
-        pickMatQuery[0] = '\0';
+        kbEditBuf[0] = '\0';
         kbDrawQuery();
         action = KB_NONE;
       } else if (action == KB_OK || action == KB_CANCEL) {
@@ -641,9 +651,11 @@ static bool editSearchQuery() {
   return ok;
 }
 
-// Returns material index into ttMaterials, -1 on timeout/cancel, -2 on nav tap.
-static int pickCreateMaterial(const char* title) {
+// Returns selected pickItems index, -1 on timeout/cancel, -2 on nav tap.
+static int pickCreateFromItems(const char* title) {
   pickMatQuery[0] = '\0';
+  kbEditBuf = pickMatQuery;
+  kbEditCap = sizeof(pickMatQuery);
   pickBuildFilter();
   int scrollPx = 0;
   pickRedrawList(title, scrollPx);
@@ -711,6 +723,51 @@ static int pickCreateMaterial(const char* title) {
   return -1;
 }
 
+static int pickCreateMaterial(const char* title) {
+  pickItemCount = 0;
+  for (int i = 0; i < ttMaterialsCount && pickItemCount < 256; i++) {
+    pickItems[pickItemCount++] = { ttMaterials[i].id, ttMaterials[i].label,
+                                   ttMaterials[i].matType, ttMaterials[i].filledType };
+  }
+  pickSearchHint = "Search materials...";
+  pickListNoun = "materials";
+  kbEditTitle = "Search Materials";
+  return pickCreateFromItems(title);
+}
+
+static int pickCreateBrand(const char* title) {
+  pickItemCount = 0;
+  int genericIdx = -1;
+  for (int i = 0; i < ttBrandsCount; i++) {
+    if (ttBrands[i].id == 65535) { genericIdx = i; break; }
+  }
+  if (genericIdx >= 0) {
+    // Generic first so tag creation can keep a brand without scrolling.
+    pickItems[pickItemCount++] = { ttBrands[genericIdx].id, ttBrands[genericIdx].label, "", "" };
+  }
+  for (int i = 0; i < ttBrandsCount && pickItemCount < 256; i++) {
+    if (i == genericIdx) continue;
+    pickItems[pickItemCount++] = { ttBrands[i].id, ttBrands[i].label, "", "" };
+  }
+  pickSearchHint = "Search brands...";
+  pickListNoun = "brands";
+  kbEditTitle = "Search Brands";
+  return pickCreateFromItems(title);
+}
+
+static int pickCreateAspect(const char* title) {
+  pickItemCount = 0;
+  for (int i = 0; i < ttAspectsCount && pickItemCount < 256; i++) {
+    if (ttAspects[i].id == 255) continue;  // duplicate "None"; id 0 is used as no aspect
+    const char* label = (ttAspects[i].id == 0) ? "None" : ttAspects[i].label;
+    pickItems[pickItemCount++] = { ttAspects[i].id, label, "", "" };
+  }
+  pickSearchHint = "Search sub types...";
+  pickListNoun = "sub types";
+  kbEditTitle = "Search Sub Types";
+  return pickCreateFromItems(title);
+}
+
 static bool writeCreatedTag(const char* successMsg) {
   showStatus("Write Tag\nPlace NTAG card\non reader");
   ledSet(255, 200, 0);
@@ -742,7 +799,7 @@ static void processCreateOpenSpool() {
   int matSel = pickCreateMaterial("Select Material");
   if (matSel == -2) return;
   if (matSel < 0) { enterReadTag(); return; }
-  const char* matLabel = ttMaterials[matSel].label;
+  const char* matLabel = pickItems[matSel].label;
   uint8_t r = 128, g = 128, b = 128;
   pickColor(r, g, b);
   uint16_t tMin = 200, tMax = 220;
@@ -755,7 +812,7 @@ static void processCreateOpenTag3D() {
   int matSel = pickCreateMaterial("Select Material");
   if (matSel == -2) return;
   if (matSel < 0) { enterReadTag(); return; }
-  const char* matLabel = ttMaterials[matSel].label;
+  const char* matLabel = pickItems[matSel].label;
   uint8_t r = 128, g = 128, b = 128;
   pickColor(r, g, b);
   uint16_t tMin = 200, tMax = 220;
@@ -764,19 +821,221 @@ static void processCreateOpenTag3D() {
   writeCreatedTag((String("Write Tag\nOpenTag3D written!\n") + matLabel + "").c_str());
 }
 
-static void processCreateTigerTag() {
-  int matSel = pickCreateMaterial("Select Material");
+// ---- Catalog search (official TigerTag+ product ids) ----
+static CatalogProduct catalogProducts[8];
+static int catalogProductCount = 0;
+static char catalogQuery[40] = "";
+
+static bool catalogJsonEscape(const char* in, char* out, size_t outCap) {
+  size_t p = 0;
+  for (; in && *in; in++) {
+    unsigned char c = (unsigned char)*in;
+    if (c == '"' || c == '\\') {
+      if (p + 2 >= outCap) return false;
+      out[p++] = '\\'; out[p++] = (char)c;
+    } else if (c >= 0x20 && c < 0x7F) {
+      if (p + 1 >= outCap) return false;
+      out[p++] = (char)c;
+    }
+  }
+  out[p] = '\0';
+  return true;
+}
+
+// Returns number of results (>=0), or -1 if the API/network failed.
+static int catalogSearchProducts(const char* query) {
+  catalogProductCount = 0;
+  if (WiFi.status() != WL_CONNECTED) return -1;
+  char escaped[96];
+  if (!catalogJsonEscape(query, escaped, sizeof(escaped))) strlcpy(escaped, "", sizeof(escaped));
+  char payload[192];
+  snprintf(payload, sizeof(payload),
+           "{\"search\":\"%s\",\"page\":1,\"per_page\":8}", escaped);
+
+  String body;
+  {
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(20000);
+    HTTPClient http;
+    http.setConnectTimeout(8000);
+    http.setTimeout(20000);
+    if (!http.begin(client, "https://api.tigertag.io/api:tigertag/product/get/all")) return -1;
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("User-Agent", "BambuTagger-Touch/1.0");
+    int code = http.POST((uint8_t*)payload, strlen(payload));
+    if (code != HTTP_CODE_OK) { http.end(); return -1; }
+    body = http.getString();
+    http.end();
+  }
+  if (body.length() < 10) return -1;
+
+  StaticJsonDocument<2048> filter;
+  filter["items"][0]["id"] = true;
+  filter["items"][0]["title"] = true;
+  filter["items"][0]["brand"] = true;
+  filter["items"][0]["material"] = true;
+  const char* rfFields[] = {
+    "id_type", "id_brand", "id_material", "id_aspect1", "id_aspect2", "id_unit",
+    "measure", "color_r", "color_g", "color_b", "color_a",
+    "data1", "data2", "data3", "data4", "data5", "data6", "data7"
+  };
+  for (size_t i = 0; i < sizeof(rfFields) / sizeof(rfFields[0]); i++)
+    filter["items"][0]["RFID_Data"][rfFields[i]] = true;
+
+  DynamicJsonDocument doc(8192);
+  if (deserializeJson(doc, body, DeserializationOption::Filter(filter)) != DeserializationError::Ok)
+    return -1;
+  JsonArray items = doc["items"].as<JsonArray>();
+  if (items.isNull()) return 0;
+  for (JsonObject item : items) {
+    if (catalogProductCount >= (int)(sizeof(catalogProducts) / sizeof(catalogProducts[0]))) break;
+    JsonObject rf = item["RFID_Data"];
+    uint32_t id = item["id"] | 0u;
+    if (!rf || id == 0) continue;
+    CatalogProduct& p = catalogProducts[catalogProductCount];
+    memset(&p, 0, sizeof(p));
+    p.id = id;
+    p.idType = (uint8_t)(rf["id_type"] | 142);
+    p.brandId = (uint16_t)(rf["id_brand"] | 0);
+    p.matId = (uint16_t)(rf["id_material"] | 0);
+    p.asp1 = (uint8_t)(rf["id_aspect1"] | 0);
+    p.asp2 = (uint8_t)(rf["id_aspect2"] | 0);
+    p.unit = (uint8_t)(rf["id_unit"] | 21);
+    p.measure = (uint32_t)(rf["measure"] | 1000);
+    p.colorR = (uint8_t)(rf["color_r"] | 128);
+    p.colorG = (uint8_t)(rf["color_g"] | 128);
+    p.colorB = (uint8_t)(rf["color_b"] | 128);
+    p.colorA = (uint8_t)(rf["color_a"] | 255);
+    p.data1 = (uint16_t)(rf["data1"] | 56);
+    p.data2 = (uint16_t)(rf["data2"] | 200);
+    p.data3 = (uint16_t)(rf["data3"] | 220);
+    p.data4 = (uint16_t)(rf["data4"] | 55);
+    p.data5 = (uint16_t)(rf["data5"] | 6);
+    p.data6 = (uint16_t)(rf["data6"] | 25);
+    p.data7 = (uint16_t)(rf["data7"] | 60);
+    snprintf(p.title, sizeof(p.title), "%s", item["title"] | "");
+    snprintf(p.brand, sizeof(p.brand), "%s", item["brand"] | "");
+    snprintf(p.material, sizeof(p.material), "%s", item["material"] | "");
+    catalogProductCount++;
+  }
+  return catalogProductCount;
+}
+
+static void processCreateTigerTagCatalog() {
+  catalogQuery[0] = '\0';
+  while (true) {
+    kbEditBuf = catalogQuery;
+    kbEditCap = sizeof(catalogQuery);
+    kbEditTitle = "Search Catalog";
+    if (!editSearchQuery()) { enterReadTag(); return; }
+    if (catalogQuery[0] == '\0') {
+      showStatus("Catalog Search\nPlease enter a search term");
+      delay(1800);
+      continue;
+    }
+    showStatus("Catalog Search\nSearching TigerTag+...");
+    int found = catalogSearchProducts(catalogQuery);
+    if (found < 0) {
+      showStatus("Catalog Search\nTigerTag API unreachable\nCheck WiFi");
+      delay(2800);
+      enterReadTag();
+      return;
+    }
+    if (found == 0) {
+      showStatus("Catalog Search\nNo products found");
+      delay(2200);
+      continue;
+    }
+    pickItemCount = 0;
+    for (int i = 0; i < found && pickItemCount < 256; i++) {
+      pickItems[pickItemCount++] = { catalogProducts[i].id, catalogProducts[i].title,
+                                     catalogProducts[i].brand, catalogProducts[i].material };
+    }
+    pickSearchHint = "Filter results...";
+    pickListNoun = "products";
+    kbEditTitle = "Filter Products";
+    int sel = pickCreateFromItems("Select Product");
+    if (sel == -2) return;
+    if (sel < 0 || sel >= catalogProductCount) { enterReadTag(); return; }
+    CatalogProduct p = catalogProducts[sel];
+    buildTigerTagProduct(p);
+    char shortTitle[48];
+    snprintf(shortTitle, sizeof(shortTitle), "%.44s", p.title);
+    char doneMsg[192];
+    snprintf(doneMsg, sizeof(doneMsg),
+             "Tag Tool\nTigerTag+ written!\n%s\nBrand: %s\nID: %lu",
+             shortTitle, p.brand, (unsigned long)p.id);
+    writeCreatedTag(doneMsg);
+    return;
+  }
+}
+
+static void processCreateTigerTagCustom() {
+  int brandSel = pickCreateBrand("Select Brand");
+  if (brandSel == -2) return;
+  if (brandSel < 0) { enterReadTag(); return; }
+  char brandLabel[48];
+  uint16_t brandId = (uint16_t)pickItems[brandSel].id;
+  snprintf(brandLabel, sizeof(brandLabel), "%s", pickItems[brandSel].label);
+
+  int matSel = pickCreateMaterial("Select Type");
   if (matSel == -2) return;
   if (matSel < 0) { enterReadTag(); return; }
-  const char* matLabel = ttMaterials[matSel].label;
-  uint16_t matId = (uint16_t)ttMaterials[matSel].id;
-  uint16_t brandId = 65535;
+  char matLabel[48];
+  uint16_t matId = (uint16_t)pickItems[matSel].id;
+  snprintf(matLabel, sizeof(matLabel), "%s", pickItems[matSel].label);
+
+  int subSel = pickCreateAspect("Select Sub Type");
+  if (subSel == -2) return;
+  if (subSel < 0) { enterReadTag(); return; }
+  char subLabel[48];
+  uint8_t subId = (uint8_t)pickItems[subSel].id;
+  snprintf(subLabel, sizeof(subLabel), "%s", pickItems[subSel].label);
+
   uint8_t r = 128, g = 128, b = 128;
   pickColor(r, g, b);
   uint16_t tMin = 200, tMax = 220;
   pickTemp(tMin, tMax);
-  buildTigerTag(matId, brandId, r, g, b, 1000, 1.75f, tMin, tMax);
-  writeCreatedTag((String("Tag Tool\nTigerTag written!\n") + matLabel + "").c_str());
+  buildTigerTag(matId, brandId, subId, 0, r, g, b, 1000, 1.75f, tMin, tMax);
+  char doneMsg[192];
+  snprintf(doneMsg, sizeof(doneMsg),
+           "Tag Tool\nTigerTag written!\n%s\nBrand: %s\nSub Type: %s",
+           matLabel, brandLabel, subLabel);
+  writeCreatedTag(doneMsg);
+}
+
+static void processCreateTigerTag() {
+  g_navTab = 2;
+  uiSetStatus("Create TigerTag", COL_ACC);
+  lcd.fillScreen(COL_BG);
+  drawStatusBar(); drawSubHeader("Create TigerTag");
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BG);
+  lcd.drawString("Choose a catalogue product or create a custom tag", LCD_WIDTH / 2, 98);
+  uiButton(140, 150, 520, 72, "Catalog (TigerTag+)", UI_BTN_PRIMARY);
+  uiButton(140, 238, 520, 72, "Custom (self select)", UI_BTN_CARD);
+  drawFooter(); lcdUpdate();
+
+  unsigned long t0 = millis();
+  while (millis() - t0 < 30000) {
+    httpServer.handleClient();
+    int tx, ty;
+    if (touchGet(&tx, &ty)) {
+      while (touchGet(&tx, &ty)) { delay(10); }
+      if (ty >= UI_NAV_Y) {
+        if (uiHandleNavTap(tx, ty)) return;
+      } else if (ty < UI_HEADER_H) {
+        enterReadTag(); return;
+      } else if (tx >= 140 && tx <= 660) {
+        if (ty >= 150 && ty <= 222) { processCreateTigerTagCatalog(); return; }
+        if (ty >= 238 && ty <= 310) { processCreateTigerTagCustom(); return; }
+      }
+    }
+    delay(10);
+  }
+  enterReadTag();
 }
 
 void processDumpWrite() {
