@@ -280,224 +280,378 @@ static void countDumpFiles(const String& path, int& count) {
     f = dir.openNextFile();
   }
 }
+// ---------------------------------------------------------------------------
+//  Create-tag material picker: smooth drag scrolling + search
+// ---------------------------------------------------------------------------
+#define PICK_SEARCH_Y   80
+#define PICK_SEARCH_H   36
+#define PICK_ROW_Y0     122
+#define PICK_ROW_H      52
+#define PICK_BTN_H      48
+#define PICK_VIS_ROWS   5
+#define PICK_ROWS_H     (PICK_VIS_ROWS * PICK_ROW_H)
+#define PICK_SCROLL_X   776
+#define PICK_SCROLL_W   10
+
+static int  pickMatFiltered[256];
+static int  pickMatFilteredCount = 0;
+static char pickMatQuery[32] = "";
+
+static char pickLowerCh(char c) {
+  return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+}
+static bool pickContainsCI(const char* hay, const char* needle, size_t nlen) {
+  if (nlen == 0) return true;
+  for (const char* p = hay; *p; ++p) {
+    size_t i = 0;
+    while (i < nlen && p[i] && pickLowerCh(p[i]) == pickLowerCh(needle[i])) i++;
+    if (i == nlen) return true;
+  }
+  return false;
+}
+static bool pickQueryMatches(const char* query, const char* label, const char* matType,
+                             const char* filledType, uint32_t id) {
+  char hay[128];
+  snprintf(hay, sizeof(hay), "%s %s %s %lu", label ? label : "", matType ? matType : "",
+           filledType ? filledType : "", (unsigned long)id);
+  const char* p = query;
+  while (*p) {
+    while (*p == ' ') p++;
+    if (!*p) break;
+    const char* q = p;
+    while (*p && *p != ' ') p++;
+    if (!pickContainsCI(hay, q, (size_t)(p - q))) return false;
+  }
+  return true;
+}
+static void pickBuildFilter() {
+  pickMatFilteredCount = 0;
+  for (int i = 0; i < ttMaterialsCount && pickMatFilteredCount < (int)(sizeof(pickMatFiltered) / sizeof(pickMatFiltered[0])); i++) {
+    if (!pickMatQuery[0] ||
+        pickQueryMatches(pickMatQuery, ttMaterials[i].label, ttMaterials[i].matType,
+                         ttMaterials[i].filledType, ttMaterials[i].id)) {
+      pickMatFiltered[pickMatFilteredCount++] = i;
+    }
+  }
+}
+static void pickDrawSearchBar(int width) {
+  lcd.fillRoundRect(LIST_X, PICK_SEARCH_Y, width, PICK_SEARCH_H, 8, COL_BAR);
+  lcd.drawRoundRect(LIST_X, PICK_SEARCH_Y, width, PICK_SEARCH_H, 8, COL_BORDER);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  lcd.setTextDatum(ML_DATUM);
+  if (pickMatQuery[0]) {
+    lcd.setTextColor(COL_TEXT, COL_BAR);
+    lcd.drawString(pickMatQuery, LIST_X + 14, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
+  } else {
+    lcd.setFont(&fonts::FreeSans9pt7b);
+    lcd.setTextColor(COL_MUTED, COL_BAR);
+    lcd.drawString("Search materials...", LIST_X + 14, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
+  }
+}
+static void pickRedrawList(const char* title, int scrollPx) {
+  g_navTab = 3;
+  char st[48];
+  snprintf(st, sizeof(st), "%d / %d materials  -  swipe to scroll", pickMatFilteredCount, ttMaterialsCount);
+  uiSetStatus(st, COL_ACC);
+  lcd.fillScreen(COL_BG);
+  drawStatusBar(); drawSubHeader(title);
+  pickDrawSearchBar(LIST_BTN_W);
+  if (pickMatQuery[0]) {
+    lcd.setFont(&fonts::FreeSansBold9pt7b);
+    lcd.setTextDatum(MR_DATUM);
+    lcd.setTextColor(COL_ACC, COL_BAR);
+    lcd.drawString("CLEAR", LIST_X + LIST_BTN_W - 12, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
+  }
+  lcd.setClipRect(LIST_X, PICK_ROW_Y0, LIST_BTN_W, PICK_ROWS_H);
+  lcd.fillRect(LIST_X, PICK_ROW_Y0, LIST_BTN_W, PICK_ROWS_H, COL_BG);
+  int first = scrollPx / PICK_ROW_H;
+  for (int r = first; r < pickMatFilteredCount; r++) {
+    int y = PICK_ROW_Y0 + r * PICK_ROW_H - scrollPx;
+    if (y >= PICK_ROW_Y0 + PICK_ROWS_H) break;
+    int idx = pickMatFiltered[r];
+    uiRow(LIST_X, y, LIST_BTN_W, PICK_BTN_H, ttMaterials[idx].label, r == first, false, false);
+  }
+  lcd.clearClipRect();
+  if (pickMatFilteredCount == 0) {
+    lcd.setFont(&fonts::FreeSansBold12pt7b);
+    lcd.setTextDatum(MC_DATUM);
+    lcd.setTextColor(COL_MUTED, COL_BG);
+    lcd.drawString("No materials match", LCD_WIDTH / 2, PICK_ROW_Y0 + PICK_ROWS_H / 2);
+  }
+  if (pickMatFilteredCount > PICK_VIS_ROWS) {
+    int maxScroll = (pickMatFilteredCount - PICK_VIS_ROWS) * PICK_ROW_H;
+    int thumbH = max(22, PICK_ROWS_H * PICK_VIS_ROWS / pickMatFilteredCount);
+    int thumbY = PICK_ROW_Y0 + (PICK_ROWS_H - thumbH) * scrollPx / maxScroll;
+    lcd.fillRoundRect(PICK_SCROLL_X, PICK_ROW_Y0, PICK_SCROLL_W, PICK_ROWS_H, 5, COL_BAR);
+    lcd.fillRoundRect(PICK_SCROLL_X, thumbY, PICK_SCROLL_W, thumbH, 5, COL_ACC);
+  }
+  drawFooter(); lcd.display();
+}
+
+// ---- On-screen keyboard for the material search ----
+#define KB_CELL_W   72
+#define KB_CELL_H   44
+#define KB_GAP      6
+#define KB_Y0       132
+#define KB_NONE     0
+#define KB_DEL      (-1)
+#define KB_CLR      (-2)
+#define KB_OK       (-3)
+#define KB_CANCEL   (-4)
+#define KB_SPACE    (-5)
+
+static const char* const kbRows[4] = {
+  "0123456789", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM.+"
+};
+static const int kbBottomX[5] = { 14, 232, 360, 488, 646 };
+static const int kbBottomW[5] = { 210, 120, 120, 150, 140 };
+static const char* const kbBottomL[5] = { "SPACE", "DEL", "CLR", "CANCEL", "OK" };
+static const int kbBottomC[5] = { KB_SPACE, KB_DEL, KB_CLR, KB_CANCEL, KB_OK };
+
+static void kbDrawQuery() {
+  int width = LCD_WIDTH - 2 * LIST_X;
+  lcd.fillRoundRect(LIST_X, PICK_SEARCH_Y, width, PICK_SEARCH_H, 8, COL_BAR);
+  lcd.drawRoundRect(LIST_X, PICK_SEARCH_Y, width, PICK_SEARCH_H, 8, COL_BORDER);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  lcd.setTextDatum(ML_DATUM);
+  if (pickMatQuery[0]) {
+    lcd.setTextColor(COL_TEXT, COL_BAR);
+    lcd.drawString(pickMatQuery, LIST_X + 16, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
+  } else {
+    lcd.setTextColor(COL_MUTED, COL_BAR);
+    lcd.drawString("Type to search...", LIST_X + 16, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
+  }
+  lcd.display();
+}
+static void kbDrawAll() {
+  g_navTab = 3;
+  uiSetStatus("Search material", COL_ACC);
+  lcd.fillScreen(COL_BG);
+  drawStatusBar(); drawSubHeader("Search Materials");
+  kbDrawQuery();
+  for (int r = 0; r < 4; r++) {
+    int n = (int)strlen(kbRows[r]);
+    int totalW = n * KB_CELL_W + (n - 1) * KB_GAP;
+    int x0 = (LCD_WIDTH - totalW) / 2;
+    int y = KB_Y0 + r * (KB_CELL_H + KB_GAP);
+    for (int i = 0; i < n; i++) {
+      char lbl[2] = { kbRows[r][i], 0 };
+      uiButton(x0 + i * (KB_CELL_W + KB_GAP), y, KB_CELL_W, KB_CELL_H, lbl, UI_BTN_CARD);
+    }
+  }
+  int by = KB_Y0 + 4 * (KB_CELL_H + KB_GAP);
+  for (int i = 0; i < 5; i++) {
+    uint8_t style = (kbBottomC[i] == KB_OK) ? UI_BTN_PRIMARY : UI_BTN_CARD;
+    uiButton(kbBottomX[i], by, kbBottomW[i], 46, kbBottomL[i], style);
+  }
+  drawFooter(); lcd.display();
+}
+static int kbHitKey(int tx, int ty) {
+  for (int r = 0; r < 4; r++) {
+    int n = (int)strlen(kbRows[r]);
+    int totalW = n * KB_CELL_W + (n - 1) * KB_GAP;
+    int x0 = (LCD_WIDTH - totalW) / 2;
+    int y = KB_Y0 + r * (KB_CELL_H + KB_GAP);
+    if (ty < y || ty > y + KB_CELL_H) continue;
+    for (int i = 0; i < n; i++) {
+      int x = x0 + i * (KB_CELL_W + KB_GAP);
+      if (tx >= x && tx <= x + KB_CELL_W) return (unsigned char)kbRows[r][i];
+    }
+    return KB_NONE;
+  }
+  int by = KB_Y0 + 4 * (KB_CELL_H + KB_GAP);
+  if (ty < by || ty > by + 46) return KB_NONE;
+  for (int i = 0; i < 5; i++) {
+    if (tx >= kbBottomX[i] && tx <= kbBottomX[i] + kbBottomW[i]) return kbBottomC[i];
+  }
+  return KB_NONE;
+}
+static bool kbAppendChar(char c) {
+  size_t len = strlen(pickMatQuery);
+  if (len + 1 >= sizeof(pickMatQuery)) return false;
+  pickMatQuery[len] = c;
+  pickMatQuery[len + 1] = '\0';
+  return true;
+}
+// Returns true when OK is pressed, false on CANCEL.
+static bool editSearchQuery() {
+  kbDrawAll();
+  bool wasDown = false, haveDoneAction = false, done = false, ok = false;
+  int action = KB_NONE;
+  while (!done) {
+    httpServer.handleClient();
+    int tx, ty;
+    bool down = touchGet(&tx, &ty);
+    if (down && !wasDown) {
+      action = kbHitKey(tx, ty);
+      if (action > 0) {
+        if (kbAppendChar((char)action)) kbDrawQuery();
+        action = KB_NONE;
+      } else if (action == KB_SPACE) {
+        if (kbAppendChar(' ')) kbDrawQuery();
+        action = KB_NONE;
+      } else if (action == KB_DEL) {
+        size_t len = strlen(pickMatQuery);
+        if (len > 0) { pickMatQuery[len - 1] = '\0'; kbDrawQuery(); }
+        action = KB_NONE;
+      } else if (action == KB_CLR) {
+        pickMatQuery[0] = '\0';
+        kbDrawQuery();
+        action = KB_NONE;
+      } else if (action == KB_OK || action == KB_CANCEL) {
+        haveDoneAction = true;
+      }
+    } else if (!down && wasDown) {
+      if (haveDoneAction) {
+        ok = (action == KB_OK);
+        done = true;
+        haveDoneAction = false;
+      }
+    }
+    wasDown = down;
+    delay(6);
+  }
+  return ok;
+}
+
+// Returns material index into ttMaterials, -1 on timeout/cancel, -2 on nav tap.
+static int pickCreateMaterial(const char* title) {
+  pickMatQuery[0] = '\0';
+  pickBuildFilter();
+  int scrollPx = 0;
+  pickRedrawList(title, scrollPx);
+  unsigned long lastActivity = millis();
+  bool wasDown = false, moved = false;
+  int startX = 0, startY = 0, lastX = 0, lastY = 0;
+
+  while (millis() - lastActivity < 60000) {
+    httpServer.handleClient();
+    int tx, ty;
+    bool down = touchGet(&tx, &ty);
+    if (down) {
+      lastActivity = millis();
+      if (!wasDown) {
+        startX = lastX = tx; startY = lastY = ty; moved = false;
+      } else {
+        if (!moved && (abs(ty - startY) > 10 || abs(tx - startX) > 10)) moved = true;
+        if (moved) {
+          int maxScroll = max(0, (pickMatFilteredCount - PICK_VIS_ROWS) * PICK_ROW_H);
+          int newScroll = constrain(scrollPx - (ty - lastY), 0, maxScroll);
+          if (newScroll != scrollPx) {
+            scrollPx = newScroll;
+            pickRedrawList(title, scrollPx);
+          }
+          lastY = ty;
+        }
+      }
+    } else if (wasDown) {
+      wasDown = false;
+      if (!moved) {
+        if (ty >= UI_NAV_Y) {
+          if (uiHandleNavTap(tx, ty)) return -2;
+        } else if (ty < UI_HEADER_H) {
+          enterMainMenu();
+          return -2;
+        } else if (tx >= LIST_X && tx <= LIST_X + LIST_BTN_W &&
+                   ty >= PICK_SEARCH_Y && ty <= PICK_SEARCH_Y + PICK_SEARCH_H) {
+          if (pickMatQuery[0] && tx >= LIST_X + LIST_BTN_W - 90) {
+            pickMatQuery[0] = '\0';
+          } else {
+            editSearchQuery();
+          }
+          pickBuildFilter();
+          scrollPx = 0;
+          pickRedrawList(title, scrollPx);
+        } else if (tx >= PICK_SCROLL_X - 10 && tx <= PICK_SCROLL_X + PICK_SCROLL_W + 10 &&
+                   ty >= PICK_ROW_Y0 && ty <= PICK_ROW_Y0 + PICK_ROWS_H &&
+                   pickMatFilteredCount > PICK_VIS_ROWS) {
+          int maxScroll = (pickMatFilteredCount - PICK_VIS_ROWS) * PICK_ROW_H;
+          int thumbH = max(22, PICK_ROWS_H * PICK_VIS_ROWS / pickMatFilteredCount);
+          int thumbY = PICK_ROW_Y0 + (PICK_ROWS_H - thumbH) * scrollPx / maxScroll;
+          if (ty < thumbY) scrollPx = max(0, scrollPx - PICK_VIS_ROWS * PICK_ROW_H);
+          else if (ty > thumbY + thumbH) scrollPx = min(maxScroll, scrollPx + PICK_VIS_ROWS * PICK_ROW_H);
+          pickRedrawList(title, scrollPx);
+        } else if (ty >= PICK_ROW_Y0 && ty <= PICK_ROW_Y0 + PICK_ROWS_H && pickMatFilteredCount > 0) {
+          int row = (ty - PICK_ROW_Y0 + scrollPx) / PICK_ROW_H;
+          if (row >= 0 && row < pickMatFilteredCount) return pickMatFiltered[row];
+        }
+      }
+      moved = false;
+    }
+    wasDown = down;
+    delay(6);
+  }
+  return -1;
+}
+
+static bool writeCreatedTag(const char* successMsg) {
+  showStatus("Write Tag\nPlace NTAG card\non reader");
+  ledSet(255, 200, 0);
+  unsigned long wt0 = millis();
+  bool written = false;
+  while (millis() - wt0 < 20000) {
+    httpServer.handleClient();
+    if (touchPoll()) { enterMainMenu(); return false; }
+    if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
+      written = rfidWriteNTAGPages(ntagWriteBuf, ntagWritePages);
+      rfid.PICC_HaltA(); rfid.PCD_StopCrypto1();
+      break;
+    }
+    delay(18);
+  }
+  if (written) {
+    showStatus(successMsg);
+    ledFlash(0, 255, 0, 2);
+  } else {
+    showStatus("Write Tag\nWrite failed!\nTry NTAG card.");
+    ledFlash(255, 0, 0, 2);
+  }
+  delay(3000);
+  enterMainMenu();
+  return written;
+}
+
 static void processCreateOpenSpool() {
-  int matSel = 0, matScroll = 0;
-  const int matCount = ttMaterialsCount;
-  while (true) {
-    lcd.fillScreen(COL_BG);
-    g_navTab = 3;
-    uiSetStatus("Select material", COL_ACC);
-    drawStatusBar(); drawSubHeader("Select Material");
-    int total = matCount;
-    for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
-      int idx = matScroll + i;
-      int y = LIST_ROW_Y0 + i * LIST_ROW_H;
-      uiRow(LIST_X, y, LIST_BTN_W, LIST_BTN_H, ttMaterials[idx].label, idx == matSel);
-    }
-    if (total > LIST_MAX_VIS) drawScrollbar(matScroll, total);
-    drawFooter(); lcd.display();
-
-    unsigned long t0 = millis();
-    int tx = -1, ty = -1;
-    while (millis() - t0 < 30000) {
-      httpServer.handleClient();
-      if (touchGet(&tx, &ty)) {
-        while (touchGet(&tx, &ty)) { delay(10); }
-        break;
-      }
-      delay(10);
-    }
-    if (tx < 0) { enterMainMenu(); return; }
-    if (uiHandleNavTap(tx, ty)) return;
-    if (ty < UI_HEADER_H) { enterMainMenu(); return; }
-    if (sbTapScroll(tx, ty, total, matScroll, SB_Y, SB_H)) continue;
-
-    for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
-      int by = LIST_ROW_Y0 + i * LIST_ROW_H;
-      if (tx >= LIST_X && tx <= LIST_X + LIST_BTN_W && ty >= by && ty <= by + LIST_BTN_H) {
-        matSel = matScroll + i;
-        const char* matLabel = ttMaterials[matSel].label;
-        uint8_t r = 128, g = 128, b = 128;
-        pickColor(r, g, b);
-        uint16_t tMin = 200, tMax = 220;
-        pickTemp(tMin, tMax);
-        buildOpenSpool(matLabel, "Generic", r, g, b, 1000, 1.75f, tMin, tMax);
-
-        showStatus("Write Tag\nPlace NTAG card\non reader");
-        ledSet(255, 200, 0);
-        unsigned long wt0 = millis();
-        bool written = false;
-        while (millis() - wt0 < 20000) {
-          httpServer.handleClient();
-          if (touchPoll()) { enterMainMenu(); return; }
-          if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
-            written = rfidWriteNTAGPages(ntagWriteBuf, ntagWritePages);
-            rfid.PICC_HaltA(); rfid.PCD_StopCrypto1();
-            break;
-          }
-          delay(18);
-        }
-        if (written) {
-          showStatus((String("Write Tag\nOpenSpool written!\n") + matLabel + "").c_str());
-          ledFlash(0, 255, 0, 2);
-        } else {
-          showStatus("Write Tag\nWrite failed!\nTry NTAG card.");
-          ledFlash(255, 0, 0, 2);
-        }
-        delay(3000);
-        enterMainMenu();
-        return;
-      }
-    }
-  }
+  int matSel = pickCreateMaterial("Select Material");
+  if (matSel == -2) return;
+  if (matSel < 0) { enterMainMenu(); return; }
+  const char* matLabel = ttMaterials[matSel].label;
+  uint8_t r = 128, g = 128, b = 128;
+  pickColor(r, g, b);
+  uint16_t tMin = 200, tMax = 220;
+  pickTemp(tMin, tMax);
+  buildOpenSpool(matLabel, "Generic", r, g, b, 1000, 1.75f, tMin, tMax);
+  writeCreatedTag((String("Write Tag\nOpenSpool written!\n") + matLabel + "").c_str());
 }
+
 static void processCreateOpenTag3D() {
-  int matSel = 0, matScroll = 0;
-  const int matCount = ttMaterialsCount;
-  while (true) {
-    lcd.fillScreen(COL_BG);
-    g_navTab = 3;
-    uiSetStatus("Select material", COL_ACC);
-    drawStatusBar(); drawSubHeader("Select Material");
-    int total = matCount;
-    for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
-      int idx = matScroll + i;
-      int y = LIST_ROW_Y0 + i * LIST_ROW_H;
-      uiRow(LIST_X, y, LIST_BTN_W, LIST_BTN_H, ttMaterials[idx].label, idx == matSel);
-    }
-    if (total > LIST_MAX_VIS) drawScrollbar(matScroll, total);
-    drawFooter(); lcd.display();
-
-    unsigned long t0 = millis();
-    int tx = -1, ty = -1;
-    while (millis() - t0 < 30000) {
-      httpServer.handleClient();
-      if (touchGet(&tx, &ty)) { while (touchGet(&tx, &ty)) { delay(10); } break; }
-      delay(10);
-    }
-    if (tx < 0) { enterMainMenu(); return; }
-    if (uiHandleNavTap(tx, ty)) return;
-    if (ty < UI_HEADER_H) { enterMainMenu(); return; }
-    if (sbTapScroll(tx, ty, total, matScroll, SB_Y, SB_H)) continue;
-
-    for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
-      int by = LIST_ROW_Y0 + i * LIST_ROW_H;
-      if (tx >= LIST_X && tx <= LIST_X + LIST_BTN_W && ty >= by && ty <= by + LIST_BTN_H) {
-        matSel = matScroll + i;
-        const char* matLabel = ttMaterials[matSel].label;
-        uint8_t r = 128, g = 128, b = 128;
-        pickColor(r, g, b);
-        uint16_t tMin = 200, tMax = 220;
-        pickTemp(tMin, tMax);
-        buildOpenTag3D(matLabel, "Generic", r, g, b, 1000, 1.75f, tMin, tMax);
-
-        showStatus("Write Tag\nPlace NTAG card\non reader");
-        ledSet(255, 200, 0);
-        unsigned long wt0 = millis();
-        bool written = false;
-        while (millis() - wt0 < 20000) {
-          httpServer.handleClient();
-          if (touchPoll()) { enterMainMenu(); return; }
-          if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
-            written = rfidWriteNTAGPages(ntagWriteBuf, ntagWritePages);
-            rfid.PICC_HaltA(); rfid.PCD_StopCrypto1();
-            break;
-          }
-          delay(18);
-        }
-        if (written) {
-          showStatus((String("Write Tag\nOpenTag3D written!\n") + matLabel + "").c_str());
-          ledFlash(0, 255, 0, 2);
-        } else {
-          showStatus("Write Tag\nWrite failed!\nTry NTAG card.");
-          ledFlash(255, 0, 0, 2);
-        }
-        delay(3000);
-        enterMainMenu();
-        return;
-      }
-    }
-  }
+  int matSel = pickCreateMaterial("Select Material");
+  if (matSel == -2) return;
+  if (matSel < 0) { enterMainMenu(); return; }
+  const char* matLabel = ttMaterials[matSel].label;
+  uint8_t r = 128, g = 128, b = 128;
+  pickColor(r, g, b);
+  uint16_t tMin = 200, tMax = 220;
+  pickTemp(tMin, tMax);
+  buildOpenTag3D(matLabel, "Generic", r, g, b, 1000, 1.75f, tMin, tMax);
+  writeCreatedTag((String("Write Tag\nOpenTag3D written!\n") + matLabel + "").c_str());
 }
+
 static void processCreateTigerTag() {
-  // Material selection
-  int matSel = 0, matScroll = 0;
-  const int matCount = ttMaterialsCount;
-  while (true) {
-    lcd.fillScreen(COL_BG);
-    g_navTab = 3;
-    uiSetStatus("Select material", COL_ACC);
-    drawStatusBar(); drawSubHeader("Select Material");
-    int total = matCount;
-    for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
-      int idx = matScroll + i;
-      int y = LIST_ROW_Y0 + i * LIST_ROW_H;
-      uiRow(LIST_X, y, LIST_BTN_W, LIST_BTN_H, ttMaterials[idx].label, idx == matSel);
-    }
-    if (total > LIST_MAX_VIS) drawScrollbar(matScroll, total);
-    drawFooter(); lcd.display();
-
-    // Wait for input
-    unsigned long t0 = millis();
-    int tx = -1, ty = -1;
-    while (millis() - t0 < 30000) {
-      httpServer.handleClient();
-      if (touchGet(&tx, &ty)) {
-        while (touchGet(&tx, &ty)) { delay(10); }
-        break;
-      }
-      delay(10);
-    }
-    if (tx < 0) { enterMainMenu(); return; }
-    if (uiHandleNavTap(tx, ty)) return;
-    if (ty < UI_HEADER_H) { enterMainMenu(); return; }
-
-    // Check scrollbar tap
-    if (sbTapScroll(tx, ty, total, matScroll, SB_Y, SB_H)) continue;
-
-    // Check list rows
-    for (int i = 0; i < LIST_MAX_VIS && (matScroll + i) < total; i++) {
-      int by = LIST_ROW_Y0 + i * LIST_ROW_H;
-      if (tx >= LIST_X && tx <= LIST_X + LIST_BTN_W && ty >= by && ty <= by + LIST_BTN_H) {
-        matSel = matScroll + i;
-        // Selected material – build and write
-        uint16_t matId = (uint16_t)ttMaterials[matSel].id;
-        uint16_t brandId = 65535;
-        uint8_t r = 128, g = 128, b = 128;
-        pickColor(r, g, b);
-        uint16_t tMin = 200, tMax = 220;
-        pickTemp(tMin, tMax);
-        buildTigerTag(matId, brandId, r, g, b, 1000, 1.75f, tMin, tMax);
-
-        // Write to NTAG
-        showStatus("Tag Tool\nPlace NTAG card\non reader");
-        ledSet(255, 200, 0);
-        unsigned long wt0 = millis();
-        bool written = false;
-        while (millis() - wt0 < 20000) {
-          httpServer.handleClient();
-          if (touchPoll()) { enterMainMenu(); return; }
-          if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
-            written = rfidWriteNTAGPages(ntagWriteBuf, ntagWritePages);
-            rfid.PICC_HaltA(); rfid.PCD_StopCrypto1();
-            break;
-          }
-          delay(18);
-        }
-        if (written) {
-          showStatus((String("Tag Tool\nTigerTag written!\n") + ttMaterials[matSel].label + "").c_str());
-          ledFlash(0, 255, 0, 2);
-        } else {
-          showStatus("Tag Tool\nWrite failed!\nTry NTAG card.");
-          ledFlash(255, 0, 0, 2);
-        }
-        delay(3000);
-        enterMainMenu();
-        return;
-      }
-    }
-  }
+  int matSel = pickCreateMaterial("Select Material");
+  if (matSel == -2) return;
+  if (matSel < 0) { enterMainMenu(); return; }
+  const char* matLabel = ttMaterials[matSel].label;
+  uint16_t matId = (uint16_t)ttMaterials[matSel].id;
+  uint16_t brandId = 65535;
+  uint8_t r = 128, g = 128, b = 128;
+  pickColor(r, g, b);
+  uint16_t tMin = 200, tMax = 220;
+  pickTemp(tMin, tMax);
+  buildTigerTag(matId, brandId, r, g, b, 1000, 1.75f, tMin, tMax);
+  writeCreatedTag((String("Tag Tool\nTigerTag written!\n") + matLabel + "").c_str());
 }
+
 void processDumpWrite() {
   DBGF("[DUMP]  processDumpWrite: file=%s  waiting for card (20 s)...\n",
        selectedDumpPath);
