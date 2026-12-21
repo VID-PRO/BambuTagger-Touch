@@ -23,10 +23,16 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Injected by scripts/version.py into the firmware build (tag v2.0.2 ->
+      # firmware version 2.0.2). Branch pushes fall back to the nearest tag-dev.
+      TOUCH_VERSION: ${{ github.ref_name }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # ---- Web UI (React/Vite) -------------------------------------------
       - name: Set up Node.js
