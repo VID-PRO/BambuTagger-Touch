@@ -29,7 +29,7 @@ static inline int bmCatVisRows(int level) {
 }
 
 static void bmProgressScreen(const char* line1, const char* line2 = nullptr, int pct = -1) {
-  g_navTab = 0;
+  g_navTab = 3;
   uiSetStatus(pct >= 0 ? "BambuMan sync" : "BambuMan library", COL_ACC);
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader("BambuMan Sync");
@@ -278,9 +278,101 @@ struct BmPackIdxRec {
 static const char* const BM_PACK_PATH = "/BM/pack.bin";
 static const char* const BM_PACK_IDX  = "/BM/pack.idx";
 static const char* const BM_CAT_PATH  = "/BM/catalog.json";
+static const char* const BM_CACHE_DIR = "/BM/cache";
 
 static String bmErrText(int code) {
   return String("HTTP ") + String(code);
+}
+
+static String bmCachePathForUid(const String& uid) {
+  return String(BM_CACHE_DIR) + "/" + uid + ".bin";
+}
+
+// Remove extracted offline dumps from /BM/cache (flat directory). Returns count.
+static int bmClearPackCache() {
+  DisplayPauseGuard _dpg;
+  int removed = 0;
+  for (int guard = 0; guard < 20000; guard++) {
+    File dir = FFat.open(BM_CACHE_DIR);
+    if (!dir || !dir.isDirectory()) { if (dir) dir.close(); break; }
+    String target = "";
+    File f = dir.openNextFile();
+    while (f) {
+      String fn = f.name();
+      int sl = fn.lastIndexOf('/');
+      String bn = sl >= 0 ? fn.substring(sl + 1) : fn;
+      bool isDir = f.isDirectory();
+      f.close();
+      if (!isDir && bn.length() > 0) target = String(BM_CACHE_DIR) + "/" + bn;
+      break;
+    }
+    dir.close();
+    if (target.isEmpty()) break;
+    if (!FFat.remove(target)) break;
+    removed++;
+  }
+  FFat.rmdir(BM_CACHE_DIR);
+  return removed;
+}
+
+// Delete an orphaned pack.bin/pack.idx pair member (e.g. after a failed/old cleanup).
+void bmPackCleanupOrphan() {
+  DisplayPauseGuard _dpg;
+  bool hasPack = FFat.exists(BM_PACK_PATH);
+  bool hasIdx = FFat.exists(BM_PACK_IDX);
+  if (hasPack == hasIdx) return;
+  if (hasIdx) FFat.remove(BM_PACK_IDX);
+  if (hasPack) FFat.remove(BM_PACK_PATH);
+  DBGLN("[BM]  Removed orphan full-download file");
+}
+
+// Storage accounting for /api/status: bytes are cluster-rounded (4 KB FFat clusters).
+static void bmGetStorageDetails(bool& installed, int& tags, uint32_t& fullBytes, uint32_t& catalogBytes) {
+  DisplayPauseGuard _dpg;
+  installed = false;
+  tags = 0;
+  fullBytes = 0;
+  catalogBytes = fatFileAllocBytes(BM_CAT_PATH);
+  bool hasPack = FFat.exists(BM_PACK_PATH);
+  bool hasIdx = FFat.exists(BM_PACK_IDX);
+  if (hasPack) fullBytes += fatFileAllocBytes(BM_PACK_PATH);
+  if (hasIdx) fullBytes += fatFileAllocBytes(BM_PACK_IDX);
+  File dir = FFat.open(BM_CACHE_DIR);
+  if (dir && dir.isDirectory()) {
+    File f = dir.openNextFile();
+    while (f) {
+      if (!f.isDirectory()) fullBytes += fatSizeAllocBytes((uint32_t)f.size());
+      f = dir.openNextFile();
+    }
+  }
+  if (dir) dir.close();
+  if (hasPack && hasIdx) {
+    File idx = FFat.open(BM_PACK_IDX, "r");
+    if (idx) {
+      BmPackFileHeader hdr;
+      if (idx.read((uint8_t*)&hdr, sizeof(hdr)) == sizeof(hdr) &&
+          memcmp(hdr.magic, "BMPACK01", 8) == 0 && hdr.version == 1) {
+        uint32_t sz = (uint32_t)idx.size();
+        uint32_t body = sz > sizeof(hdr) ? sz - sizeof(hdr) : 0;
+        tags = (int)(body / sizeof(BmPackIdxRec));
+        installed = tags > 0;
+      }
+      idx.close();
+    }
+  }
+}
+
+struct BmRemoveResult { bool ok; int removed; uint32_t freed; };
+static void bmRemoveFullDownloadData(BmRemoveResult& res) {
+  DisplayPauseGuard _dpg;
+  res.ok = false; res.removed = 0; res.freed = 0;
+  uint32_t before = (uint32_t)FFat.usedBytes();
+  if (FFat.exists(BM_PACK_PATH) && FFat.remove(BM_PACK_PATH)) res.removed++;
+  if (FFat.exists(BM_PACK_IDX) && FFat.remove(BM_PACK_IDX)) res.removed++;
+  res.removed += bmClearPackCache();
+  uint32_t after = (uint32_t)FFat.usedBytes();
+  res.freed = before > after ? before - after : 0;
+  res.ok = true;
 }
 
 static bool bmCopyStreamToPack(WiFiClient* stream, File& packF, uint32_t bytes,
@@ -305,23 +397,29 @@ static bool bmInflateFromPack(File& pf, uint32_t csize, uint8_t* out, size_t out
   long remain = (long)csize;
   size_t outPos = 0;
   bool done = false;
-  while (remain > 0) {
+  while (!done) {
+    if (remain <= 0) return false;  // stream ended before deflate end marker
     size_t inLen = min((long)sizeof(inBuf), remain);
     if (pf.read(inBuf, inLen) != inLen) return false;
     remain -= inLen;
     size_t inOfs = 0;
+    bool needMoreInput = false;
     while (inOfs < inLen && !done) {
       size_t inUsed = inLen - inOfs;
       size_t outLen = outCap - outPos;
       if (outLen == 0) return false;
+      uint32_t flags = TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+      if (remain > 0) flags |= TINFL_FLAG_HAS_MORE_INPUT;
       tinfl_status st = tinfl_decompress(&inflator, inBuf + inOfs, &inUsed,
-                                         out, out + outPos, &outLen,
-                                         TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+                                         out, out + outPos, &outLen, flags);
       if (st < 0) return false;
       inOfs += inUsed;
       outPos += outLen;
       if (st == TINFL_STATUS_DONE) { done = true; break; }
+      if (st == TINFL_STATUS_NEEDS_MORE_INPUT) { needMoreInput = true; break; }
+      if (st == TINFL_STATUS_HAS_MORE_OUTPUT) return false;
     }
+    if (!done && !needMoreInput && inOfs < inLen) return false;
   }
   return done && outPos == outCap;
 }
@@ -347,9 +445,8 @@ static bool bmPackExtract(const String& uid, const String& outPath) {
   if (rec.csize == 0 || rec.csize > 4096 || rec.usize != DUMP_SIZE) return false;
   if (rec.method != 0 && rec.method != 8) return false;
 
-  uint8_t* comp = (uint8_t*)malloc(rec.csize);
   uint8_t* dumpTmp = (uint8_t*)malloc(DUMP_SIZE);
-  if (!comp || !dumpTmp) { free(comp); free(dumpTmp); return false; }
+  if (!dumpTmp) return false;
   File pf = FFat.open(BM_PACK_PATH, "r");
   bool ok = false;
   if (pf) {
@@ -359,7 +456,6 @@ static bool bmPackExtract(const String& uid, const String& outPath) {
     }
     pf.close();
   }
-  free(comp);
   if (!ok) { free(dumpTmp); return false; }
 
   ensureParentDirs(outPath);
@@ -529,6 +625,7 @@ static bool bmFullSyncCatalog(bool showProgress, BmSyncResult& res) {
     FFat.remove(BM_CAT_PATH);
     FFat.remove(BM_PACK_PATH);
     FFat.remove(BM_PACK_IDX);
+    bmClearPackCache();
     catF  = FFat.open(BM_CAT_PATH, "w");
     packF = FFat.open(BM_PACK_PATH, "w");
     idxF  = FFat.open(BM_PACK_IDX, "w");
@@ -698,6 +795,18 @@ void apiBmSyncQuick() {
   httpServer.send(ok ? 200 : 500, "application/json", out);
 }
 
+void apiBmRemoveFull() {
+  BmRemoveResult res;
+  bmRemoveFullDownloadData(res);
+  DynamicJsonDocument doc(256);
+  doc["ok"] = res.ok;
+  doc["removed"] = res.removed;
+  doc["freed"] = (int)res.freed;
+  String out;
+  serializeJson(doc, out);
+  httpServer.send(res.ok ? 200 : 500, "application/json", out);
+}
+
 void apiBmCatalog() {
   DisplayPauseGuard _dpg;
   if (!FFat.exists("/BM/catalog.json")) {
@@ -734,7 +843,7 @@ void apiBmFetch() {
   }
 
   // Offline first: extracted cache file or the compressed Full-Download pack.
-  String cachePath = "/BM/" + uid + ".bin";
+  String cachePath = bmCachePathForUid(uid);
   bool haveCache = false;
   {
     File cf = FFat.open(cachePath, FILE_READ);
@@ -1028,7 +1137,7 @@ bmLoadDone:
   return true;
 }
 void drawBmCatBrowser() {
-  g_navTab = 0;
+  g_navTab = 3;
   uiSetStatus("BambuMan catalog", COL_ACC);
   lcd.fillScreen(COL_BG);
 
@@ -1136,7 +1245,7 @@ void bmOledSyncCatalog() {
 String bmCatFetchUid(const String& uid) {
   DBGF("[BM]  Catalog fetch uid=%s\n", uid.c_str());
   // Offline first: already extracted cache or compressed full-download pack.
-  String cachePath = "/BM/" + uid + ".bin";
+  String cachePath = bmCachePathForUid(uid);
   bool haveCache = false;
   {
     DisplayPauseGuard _dpg;
@@ -1234,7 +1343,7 @@ void processBmBrowse() {
   while (millis() < deadline) {
     httpServer.handleClient();
     ledScanPulse();
-    if (touchPoll()) { enterMainMenu(); return; }
+    if (touchPoll()) { enterLibraryMenu(); return; }
     if (!rfid.PICC_IsNewCardPresent()) { delay(18); continue; }
     if (!rfid.PICC_ReadCardSerial()) { delay(18); continue; }
     String uid = "";

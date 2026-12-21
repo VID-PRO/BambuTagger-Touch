@@ -412,7 +412,7 @@ bool ghSaveFile(const String& rawUrl, const String& localName) {
   return false;
 }
 void drawGhBrowser() {
-  g_navTab = 0;
+  g_navTab = 3;
   uiSetStatus("GitHub library", COL_ACC);
   lcd.fillScreen(COL_BG);
 
@@ -452,10 +452,10 @@ void drawGhBrowser() {
     String label;
     bool mutedRow = false;
     if (idx == 0) {
-      label = (ghDepth == 0) ? "<< MENU" : "< BACK";
+      label = (ghDepth == 0) ? "<< LIBRARY" : "< BACK";
       mutedRow = true;
     } else if (idx == 1 && ghDepth > 0) {
-      label = "<< MENU";
+      label = "<< LIBRARY";
       mutedRow = true;
     } else {
       int eIdx = idx - headerRows;
@@ -484,7 +484,7 @@ void enterGhBrowse(const String& repoPath, bool push) {
     ledSet(255, 80, 0);  // orange = no WiFi
     showStatus2("GitHub Browser", "No WiFi!");
     delay(2000);
-    enterMainMenu();
+    enterLibraryMenu();
     return;
   }
 
@@ -496,7 +496,7 @@ void enterGhBrowse(const String& repoPath, bool push) {
     ledFlash(255, 0, 0, 3);
     showStatus2("GitHub Library", "Fetch failed!");
     delay(2000);
-    enterMainMenu();
+    enterLibraryMenu();
     return;
   }
   ledSet(0, 0, 40);  // dim blue = browsing
@@ -506,13 +506,13 @@ static void processGhBrowseTap() {
   int headerRows = (ghDepth == 0) ? 1 : 2;
   int totalRows = ghCount + headerRows;
   if (ghSel == 0) {
-    if (ghDepth == 0) { enterMainMenu(); return; }
+    if (ghDepth == 0) { enterLibraryMenu(); return; }
     ghDepth--; ghSel = 0; ghScroll = 0;
     String parentPath = (ghDepth > 0) ? ghStack[ghDepth - 1] : "";
     showStatus2("Github Library", "Loading"); ghFetchDir(parentPath); drawGhBrowser();
     return;
   }
-  if (ghSel == 1 && ghDepth > 0) { enterMainMenu(); return; }
+  if (ghSel == 1 && ghDepth > 0) { enterLibraryMenu(); return; }
   int eIdx = ghSel - headerRows;
   if (eIdx < 0 || eIdx >= ghCount) return;
   GhEntry& entry = ghEntries[eIdx];
@@ -526,7 +526,7 @@ static void processGhBrowseTap() {
   String localName = buildDumpFilePath(String(entry.path));
   appState = S_GH_DOWNLOAD;
   ledSet(255, 200, 0);
-  lcd.fillScreen(COL_BG); g_navTab = 0; uiSetStatus("Downloading...", COL_AMBER);
+  lcd.fillScreen(COL_BG); g_navTab = 3; uiSetStatus("Downloading...", COL_AMBER);
   drawStatusBar(); drawSubHeader("GitHub Library");
   uiDrawCard(80, 110, 640, 200, 12);
   lcd.setFont(&fonts::FreeSansBold9pt7b);

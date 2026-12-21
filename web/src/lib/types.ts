@@ -27,11 +27,21 @@ export interface NetworkInfo {
   stationConfigured: boolean;
 }
 
+export interface StorageBreakdown {
+  fullDownload: number;
+  catalog: number;
+  tigerTag: number;
+  dumps: number;
+}
+
 export interface StorageInfo {
   fatTotal: number;
   fatUsed: number;
   dumpCount: number;
   selectedDump: string;
+  fullDownloadInstalled?: boolean;
+  fullDownloadTags?: number;
+  breakdown?: StorageBreakdown;
 }
 
 export type TagSource =

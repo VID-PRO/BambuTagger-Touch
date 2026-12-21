@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Cpu, HardDrive, RefreshCw, RotateCcw, Wifi } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { TagDetails } from '../components/TagDetails';
+import { StorageBreakdownBar, StorageBreakdownList } from '../components/StorageBreakdown';
 import { Badge, Button, Callout, Card, MetaRow, Modal, ProgressBar } from '../components/ui';
 import { appStateLabel, formatBytes, formatUptime } from '../lib/format';
 import { useTouch } from '../lib/store';
@@ -111,6 +112,12 @@ export function SystemPage() {
           <div className="meta-grid" style={{ marginTop: 16 }}>
             <MetaRow label="Tag-Dumps" value={`${st.dumpCount} Dateien`} />
             <MetaRow label="Belegung" value={`${Math.round(fatPct)} %`} />
+          </div>
+          <div style={{ marginTop: 16 }}>
+            <StorageBreakdownBar storage={st} />
+            <div style={{ marginTop: 12 }}>
+              <StorageBreakdownList storage={st} />
+            </div>
           </div>
         </Card>
       </div>

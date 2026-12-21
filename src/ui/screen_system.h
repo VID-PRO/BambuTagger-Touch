@@ -1,9 +1,13 @@
 // screen_system.h — extracted from main.cpp
 
 // System screen action geometry (shared with handleTouch() in main.cpp)
-#define SYS_DEL_BTN_X 200
+#define SYS_OTA_BTN_X 80
+#define SYS_OTA_BTN_Y 330
+#define SYS_OTA_BTN_W 300
+#define SYS_OTA_BTN_H 46
+#define SYS_DEL_BTN_X 420
 #define SYS_DEL_BTN_Y 330
-#define SYS_DEL_BTN_W 400
+#define SYS_DEL_BTN_W 300
 #define SYS_DEL_BTN_H 46
 #define SYS_CFM_DEL_X 140
 #define SYS_CFM_DEL_Y 286
@@ -71,7 +75,8 @@ void enterWifiInfo() {
   lcd.setFont(&fonts::FreeSans9pt7b);
   lcd.setTextDatum(MC_DATUM);
   lcd.setTextColor(COL_DIM, COL_BG);
-  lcd.drawString("Removes all tag dumps from the FAT storage", LCD_WIDTH / 2, 300);
+  lcd.drawString("OTA firmware update via GitHub or delete all local tag dumps", LCD_WIDTH / 2, 300);
+  uiButton(SYS_OTA_BTN_X, SYS_OTA_BTN_Y, SYS_OTA_BTN_W, SYS_OTA_BTN_H, "OTA Update", UI_BTN_PRIMARY);
   uiButton(SYS_DEL_BTN_X, SYS_DEL_BTN_Y, SYS_DEL_BTN_W, SYS_DEL_BTN_H, "Delete All Tags", UI_BTN_DANGER);
 
   drawFooter(); lcdUpdate();

@@ -24,6 +24,8 @@ export function LocalPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
+  const [removeFullOpen, setRemoveFullOpen] = useState(false);
+  const [removeFullBusy, setRemoveFullBusy] = useState(false);
 
   const [writeTarget, setWriteTarget] = useState<{ path: string; name: string } | null>(null);
 
@@ -79,6 +81,19 @@ export function LocalPage() {
   }, [backend, path]);
 
   if (!k.status) return <PageLoading />;
+
+  const st = k.status.storage;
+  const bd = st.breakdown ?? { fullDownload: 0, catalog: 0, tigerTag: 0, dumps: 0 };
+  const bdTotal = bd.fullDownload + bd.catalog + bd.tigerTag + bd.dumps;
+  const fatPct = st.fatTotal > 0 ? Math.min(100, Math.round((st.fatUsed / st.fatTotal) * 100)) : 0;
+  const fullInstalled = Boolean(st.fullDownloadInstalled);
+  const fullTags = Number(st.fullDownloadTags) || 0;
+  const breakdownRows = [
+    { key: 'fullDownload', label: 'Full Download (Paket, Index & Cache)', bytes: bd.fullDownload, color: 'var(--accent)' },
+    { key: 'catalog', label: 'BambuMan-Katalog (catalog.json)', bytes: bd.catalog, color: 'var(--warning)' },
+    { key: 'tigerTag', label: 'TigerTag-Tabellen (Cache)', bytes: bd.tigerTag, color: '#6ea8fe' },
+    { key: 'dumps', label: 'Tag-Dumps & Ordner', bytes: bd.dumps, color: '#9aa7a3' },
+  ];
 
   const parts = path.split('/').filter(Boolean);
   const navigate = (next: string) => {
@@ -160,6 +175,24 @@ export function LocalPage() {
     }
   };
 
+  const removeFullDownload = async () => {
+    if (!backend || removeFullBusy) return;
+    setRemoveFullBusy(true);
+    try {
+      const res = await backend.removeFullDownloadBambuMan();
+      setRemoveFullOpen(false);
+      k.toast(
+        `Full Download entfernt: ${res.removed} Dateien gelöscht, ${formatBytes(res.freed || 0)} freigegeben.`,
+        'ok',
+      );
+      await k.refresh();
+    } catch (e) {
+      k.toast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setRemoveFullBusy(false);
+    }
+  };
+
   return (
     <>
       <PageHeader
@@ -171,6 +204,86 @@ export function LocalPage() {
         }
         lead="Verwalte die Tag-Dumps auf dem Gerät: durchsuche Ordner, lade .bin-Dateien hoch, beschreibe direkt einen Tag oder lösche nicht mehr benötigte Dateien."
       />
+
+      <Card
+        eyebrow="FAT-SPEICHER"
+        title="Speicheraufschlüsselung"
+        subtitle={`${formatBytes(st.fatUsed)} von ${formatBytes(st.fatTotal)} belegt (${fatPct} %)`}
+        action={
+          fullInstalled ? (
+            <Button
+              variant="danger-ghost"
+              size="sm"
+              icon={<Trash2 size={14} />}
+              onClick={() => setRemoveFullOpen(true)}
+            >
+              Full Download entfernen
+            </Button>
+          ) : undefined
+        }
+      >
+        <div
+          aria-hidden="true"
+          style={{
+            display: 'flex',
+            height: 12,
+            borderRadius: 999,
+            overflow: 'hidden',
+            background: 'rgba(255, 255, 255, 0.07)',
+            marginBottom: 14,
+          }}
+        >
+          {breakdownRows.map((row) =>
+            bdTotal > 0 && row.bytes > 0 ? (
+              <div
+                key={row.key}
+                title={`${row.label}: ${formatBytes(row.bytes)}`}
+                style={{ width: `${(row.bytes / bdTotal) * 100}%`, background: row.color, height: '100%' }}
+              />
+            ) : null,
+          )}
+        </div>
+        <div className="file-list">
+          {breakdownRows.map((row) => (
+            <div key={row.key} className="file-row">
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 999,
+                  background: row.color,
+                  flex: '0 0 12px',
+                  marginTop: 4,
+                }}
+              />
+              <div className="file-copy">
+                <div className="file-name">{row.label}</div>
+                <div className="file-meta">
+                  {formatBytes(row.bytes)}
+                  {bdTotal > 0 ? ` · ${Math.round((row.bytes / bdTotal) * 100)} %` : ''}
+                  {row.key === 'fullDownload'
+                    ? fullInstalled
+                      ? ` · ${fullTags.toLocaleString('de-DE')} Tags offline verfügbar`
+                      : ' · nicht installiert'
+                    : ''}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="field-hint" style={{ marginTop: 10 }}>
+          Interne Bibliotheks- und Cache-Dateien werden im Dateibrowser ausgeblendet und beim Löschen aller Tag-Dumps
+          nicht angetastet. Einzelne Full-Download-Dateien lassen sich hier gezielt entfernen.
+        </p>
+        {fullInstalled && (
+          <div className="hero-actions" style={{ marginTop: 10 }}>
+            <Button variant="danger-ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => setRemoveFullOpen(true)}>
+              Full Download entfernen
+            </Button>
+          </div>
+        )}
+      </Card>
 
       <Card
         eyebrow="HOCHLADEN"
@@ -397,6 +510,28 @@ export function LocalPage() {
           Alle Tag-Dumps auf dem Gerät – einschließlich heruntergeladener Bibliotheks-Dumps – sowie leere Ordner werden unwiderruflich gelöscht. Dieser Vorgang kann nicht rückgängig gemacht werden.
         </p>
       </Modal>
+      <Modal
+        open={removeFullOpen}
+        title="Full Download entfernen?"
+        onClose={() => !removeFullBusy && setRemoveFullOpen(false)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRemoveFullOpen(false)} disabled={removeFullBusy}>
+              Abbrechen
+            </Button>
+            <Button variant="danger" icon={<Trash2 size={16} />} loading={removeFullBusy} onClick={() => void removeFullDownload()}>
+              Entfernen
+            </Button>
+          </>
+        }
+      >
+        <p>
+          Entfernt die komprimierte Offline-Bibliothek (<code>/BM/pack.bin</code>, <code>/BM/pack.idx</code>) sowie den
+          extrahierten Offline-Cache unter <code>/BM/cache</code> und gibt damit rund 7,3 MB frei. Der Katalog{' '}
+          <code>/BM/catalog.json</code> bleibt erhalten; einzelne Tags können weiterhin bei Bedarf heruntergeladen werden.
+        </p>
+      </Modal>
+
     </>
   );
 }

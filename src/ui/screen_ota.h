@@ -246,7 +246,7 @@ void processOtaUpdate() {
     if (touchPoll()) break;
     delay(10);
   }
-  if (millis() - t0 >= 30000) { enterMainMenu(); return; }
+  if (millis() - t0 >= 30000) { enterWifiInfo(); return; }
 
   // Flash
   otaDrawProgress(0, "Starting...");

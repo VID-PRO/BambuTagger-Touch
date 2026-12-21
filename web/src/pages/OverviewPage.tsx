@@ -1,6 +1,7 @@
 import { ArrowRight, CloudDownload, Copy, Database, FolderOpen, Github, HardDrive, KeyRound, Nfc, RefreshCw, Settings, Wifi } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { TagDetails } from '../components/TagDetails';
+import { StorageBreakdownBar, StorageBreakdownList } from '../components/StorageBreakdown';
 import { Badge, Button, Callout, Card, MetaRow } from '../components/ui';
 import { appStateLabel, formatBytes } from '../lib/format';
 import { useTouch } from '../lib/store';
@@ -149,6 +150,21 @@ export function OverviewPage() {
         />
         <StatTile label="Gerätestatus" value={appStateLabel(s.appState)} sub="Aktueller Zustand am Display" />
       </div>
+
+      <Card
+        eyebrow="FAT-SPEICHER"
+        title="Speicheraufschlüsselung"
+        subtitle={`${formatBytes(st.fatUsed)} von ${formatBytes(st.fatTotal)} belegt · ${fatPct} %`}
+      >
+        <StorageBreakdownBar storage={st} />
+        <div style={{ marginTop: 14 }}>
+          <StorageBreakdownList storage={st} />
+        </div>
+        <p className="field-hint" style={{ marginTop: 10 }}>
+          Interne Bibliotheks- und Cache-Dateien werden im Dateibrowser ausgeblendet; Full-Download-Daten lassen sich auf
+          der BambuMan-Seite oder in der Lokalen Bibliothek gezielt entfernen.
+        </p>
+      </Card>
 
       <TagDetails tag={tag} />
 

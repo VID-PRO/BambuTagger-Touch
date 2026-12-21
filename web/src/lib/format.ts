@@ -33,6 +33,7 @@ export function colorHex(r: number, g: number, b: number): string {
 
 const APP_STATES: Record<string, string> = {
   MAIN_MENU: 'Bereit',
+  LIBRARY_MENU: 'Bibliothek',
   READ_TAG: 'Tag lesen',
   SHOW_TAG: 'Tag anzeigen',
   CLONE_SRC: 'Klonen: Quelle',

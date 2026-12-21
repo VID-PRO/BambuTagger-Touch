@@ -26,7 +26,7 @@ static void processCreateOpenSpool();
 static void processCreateTigerTag();
 
 void drawFatBrowser() {
-  g_navTab = 3;
+  g_navTab = 2;
   uiSetStatus("Local FAT library", COL_ACC);
   lcd.fillScreen(COL_BG);
 
@@ -142,7 +142,7 @@ void fatLoadDir(const String& path) {
   while (f && fatCount < FAT_MAX_ENTRIES) {
     if (f.isDirectory()) {
       String seg = fatLastSeg(f.name());
-      if (!seg.endsWith("BM") && !seg.equalsIgnoreCase("tigertag")) {
+      if (!isInternalFatDirName(seg)) {
         strncpy(fatEntries[fatCount].name, seg.c_str(), 47);
         fatEntries[fatCount].name[47] = '\0';
         fatEntries[fatCount].isDir = true;
@@ -214,7 +214,7 @@ static void drawWriteMenuButtons() {
 }
 
 void enterWriteTag() {
-  g_navTab = 3;
+  g_navTab = 2;
   uiSetStatus("Write mode", COL_ACC);
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader("Write Tag");
@@ -235,14 +235,14 @@ void enterWriteTag() {
         int tab = tx / (LCD_WIDTH / UI_NAV_TABS);
         if (tab < 0) tab = 0;
         if (tab > UI_NAV_TABS - 1) tab = UI_NAV_TABS - 1;
-        if (tab == 0) { enterMainMenu(); return; }
-        if (tab == 1) { enterReadTag(); return; }
-        if (tab == 2) { enterCloneSource(); return; }
+        if (tab == 0) { enterReadTag(); return; }
+        if (tab == 1) { enterCloneSource(); return; }
+        if (tab == 3) { enterLibraryMenu(); return; }
         if (tab == 4) { g_navTab = 4; appState = S_GEN4_MANAGE; return; }
         if (tab == 5) { enterWifiInfo(); return; }
-        // tab == 3: already on the Write menu
+        // tab == 2: already on the Write menu
       } else if (ty < UI_HEADER_H) {
-        enterMainMenu(); return;
+        enterReadTag(); return;
       } else if (tx >= WRITE_MENU_X && tx <= WRITE_MENU_X + WRITE_MENU_W) {
         for (int i = 0; i < 4; i++) {
           int y = WRITE_MENU_Y + i * (WRITE_MENU_H + WRITE_MENU_GAP);
@@ -258,7 +258,7 @@ void enterWriteTag() {
     }
     delay(10);
   }
-  enterMainMenu();
+  enterReadTag();
 }
 void enterFatBrowser() {
   DBGLN("[STATE] -> FAT_BROWSE (S_DUMP_SELECT)");
@@ -274,15 +274,20 @@ static void countDumpFiles(const String& path, int& count) {
   if (!dir || !dir.isDirectory()) return;
   File f = dir.openNextFile();
   while (f) {
+    String n = f.name();
+    int sl = n.lastIndexOf('/');
+    String seg = sl >= 0 ? n.substring(sl + 1) : n;
     if (f.isDirectory()) {
-      String sub = path == "/" ? String("/") + f.name() : path + "/" + f.name();
-      countDumpFiles(sub, count);
-    } else {
-      String n = f.name();
-      if (n.endsWith(".bin")) count++;
+      if (!isInternalFatDirName(seg)) {
+        String sub = path == "/" ? String("/") + n : path + "/" + n;
+        countDumpFiles(sub, count);
+      }
+    } else if (seg.endsWith(".bin")) {
+      count++;
     }
     f = dir.openNextFile();
   }
+  dir.close();
 }
 // ---------------------------------------------------------------------------
 //  Create-tag material picker: smooth drag scrolling + search
@@ -353,7 +358,7 @@ static void pickDrawSearchBar(int width) {
   }
 }
 static void pickRedrawList(const char* title, int scrollPx) {
-  g_navTab = 3;
+  g_navTab = 2;
   char st[48];
   snprintf(st, sizeof(st), "%d / %d materials  -  swipe to scroll", pickMatFilteredCount, ttMaterialsCount);
   uiSetStatus(st, COL_ACC);
@@ -428,7 +433,7 @@ static void kbDrawQuery() {
   lcdUpdate();
 }
 static void kbDrawAll() {
-  g_navTab = 3;
+  g_navTab = 2;
   uiSetStatus("Search material", COL_ACC);
   lcd.fillScreen(COL_BG);
   drawStatusBar(); drawSubHeader("Search Materials");
@@ -554,7 +559,7 @@ static int pickCreateMaterial(const char* title) {
         if (ty >= UI_NAV_Y) {
           if (uiHandleNavTap(tx, ty)) return -2;
         } else if (ty < UI_HEADER_H) {
-          enterMainMenu();
+          enterReadTag();
           return -2;
         } else if (tx >= LIST_X && tx <= LIST_X + LIST_BTN_W &&
                    ty >= PICK_SEARCH_Y && ty <= PICK_SEARCH_Y + PICK_SEARCH_H) {
@@ -595,7 +600,7 @@ static bool writeCreatedTag(const char* successMsg) {
   bool written = false;
   while (millis() - wt0 < 20000) {
     httpServer.handleClient();
-    if (touchPoll()) { enterMainMenu(); return false; }
+    if (touchPoll()) { enterReadTag(); return false; }
     if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
       written = rfidWriteNTAGPages(ntagWriteBuf, ntagWritePages);
       rfid.PICC_HaltA(); rfid.PCD_StopCrypto1();
@@ -611,14 +616,14 @@ static bool writeCreatedTag(const char* successMsg) {
     ledFlash(255, 0, 0, 2);
   }
   delay(3000);
-  enterMainMenu();
+  enterReadTag();
   return written;
 }
 
 static void processCreateOpenSpool() {
   int matSel = pickCreateMaterial("Select Material");
   if (matSel == -2) return;
-  if (matSel < 0) { enterMainMenu(); return; }
+  if (matSel < 0) { enterReadTag(); return; }
   const char* matLabel = ttMaterials[matSel].label;
   uint8_t r = 128, g = 128, b = 128;
   pickColor(r, g, b);
@@ -631,7 +636,7 @@ static void processCreateOpenSpool() {
 static void processCreateOpenTag3D() {
   int matSel = pickCreateMaterial("Select Material");
   if (matSel == -2) return;
-  if (matSel < 0) { enterMainMenu(); return; }
+  if (matSel < 0) { enterReadTag(); return; }
   const char* matLabel = ttMaterials[matSel].label;
   uint8_t r = 128, g = 128, b = 128;
   pickColor(r, g, b);
@@ -644,7 +649,7 @@ static void processCreateOpenTag3D() {
 static void processCreateTigerTag() {
   int matSel = pickCreateMaterial("Select Material");
   if (matSel == -2) return;
-  if (matSel < 0) { enterMainMenu(); return; }
+  if (matSel < 0) { enterReadTag(); return; }
   const char* matLabel = ttMaterials[matSel].label;
   uint16_t matId = (uint16_t)ttMaterials[matSel].id;
   uint16_t brandId = 65535;
@@ -680,7 +685,7 @@ void processDumpWrite() {
     if (touchPoll()) {
       g_webWrite = false;
       g_writeSectorCb = nullptr;
-      enterMainMenu();
+      enterReadTag();
       return;
     }
     // Refresh countdown every 500 ms
@@ -754,7 +759,7 @@ static void fatDeleteCurrent() {
       } else {
         showStatus("Write Tag\nDelete failed");
         while (!touchPoll()) { delay(10); httpServer.handleClient(); }
-        enterMainMenu();
+        enterReadTag();
       }
       return;
     }
@@ -762,7 +767,7 @@ static void fatDeleteCurrent() {
   }
   showStatus("Write Tag\nTimeout");
   while (!touchPoll()) { delay(10); httpServer.handleClient(); }
-  enterMainMenu();
+  enterReadTag();
 }
 static void processFatBrowserTap() {
   if (fatSel == 0 && fatDepth > 0) {

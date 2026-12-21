@@ -3,7 +3,7 @@
 void enterCloneSource() {
   DBGLN("[STATE] -> CLONE_SOURCE");
   appState = S_CLONE_SOURCE;
-  g_navTab = 2;
+  g_navTab = 1;
   showStatus("Clone Tag\nCLONE  Step 1/2\nPlace SOURCE tag\non reader");
 }
 void processCloneSource() {
@@ -12,7 +12,7 @@ void processCloneSource() {
   while (millis() < deadline) {
     httpServer.handleClient();
     if (touchPoll()) {
-      enterMainMenu();
+      enterReadTag();
       return;
     }
     if (rfidDetectAndReadTag(&sourceTag)) {
@@ -45,7 +45,7 @@ void processCloneTarget() {
   while (millis() < deadline) {
     httpServer.handleClient();
     if (touchPoll()) {
-      enterMainMenu();
+      enterReadTag();
       return;
     }
     if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {

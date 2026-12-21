@@ -1,7 +1,7 @@
 // screen_readtag.h — extracted from main.cpp
 
 void drawTagInfo(const TagInfo* t, int) {
-  g_navTab = 1;
+  g_navTab = 0;
   lcd.fillScreen(COL_BG);
   drawStatusBar();
   const char* srcLabel;
@@ -102,7 +102,7 @@ void drawTagInfo(const TagInfo* t, int) {
   lcd.drawString(uid, 641, UI_BODY_Y + 238);
   lcd.setFont(&fonts::FreeSans9pt7b);
   lcd.setTextColor(COL_DIM, COL_BAR);
-  lcd.drawString("Tap header for menu", 641, UI_BODY_Y + 282);
+  lcd.drawString("Tap header for Read", 641, UI_BODY_Y + 282);
 
   char st[48];
   snprintf(st, sizeof(st), "Tag read · %s %s", t->filamentType, t->detailedType);
@@ -113,53 +113,42 @@ void drawTagInfo(const TagInfo* t, int) {
 void enterReadTag() {
   DBGLN("[STATE] -> READ_TAG");
   appState = S_READ_TAG;
-  g_navTab = 1;
+  g_navTab = 0;
   showStatus("Read Tag\nPlace Tag on reader");
 }
 
 void processReadTag() {
-  DBGLN("[RFID] processReadTag: waiting for tag (15 s)...");
-  unsigned long deadline = millis() + 15000;
-  while (millis() < deadline) {
-    httpServer.handleClient();
-    if (touchPoll()) {
-      enterMainMenu();
-      return;
-    }
-    if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
-      MFRC522::PICC_Type pt = rfid.PICC_GetType(rfid.uid.sak);
-      bool tagRead = false;
-      memset(&currentTag, 0, sizeof(currentTag));
-
-      if (pt == MFRC522::PICC_TYPE_MIFARE_UL) {
-        currentTag.tagSource = TAG_SRC_UNKNOWN_NTAG;
-        tagRead = rfidReadNTAGTag(&currentTag);
-        if (!tagRead) rfid.PICC_HaltA();
-      } else {
-        rfid.PICC_HaltA();
-        rfid.PCD_StopCrypto1();
-        rfid.PCD_AntennaOff();
-        delay(30);
-        rfid.PCD_AntennaOn();
-        delay(20);
-        tagRead = rfidReadBambuTag(&currentTag);
-        if (tagRead) currentTag.tagSource = TAG_SRC_BAMBU;
-      }
-
-      if (tagRead) {
-        DBGF("[RFID] Tag read OK: %s / %s  color=#%02X%02X%02X\n",
-             currentTag.filamentType, currentTag.detailedType,
-             currentTag.colorR, currentTag.colorG, currentTag.colorB);
-        ledSetTagColor(&currentTag);
-        appState = S_SHOW_TAG;
-        drawTagInfo(&currentTag, 0);
-        return;
-      }
-    }
-    delay(18);
+  if (!(rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial())) {
+    delay(10);
+    return;
   }
-  DBGLN("[RFID] processReadTag: timeout – no tag.");
-  ledFlash(255, 0, 0, 2);
-  showStatus("Read Tag\nNo tag detected.");
-  appState = S_WIFI_INFO;
+  MFRC522::PICC_Type pt = rfid.PICC_GetType(rfid.uid.sak);
+  bool tagRead = false;
+  memset(&currentTag, 0, sizeof(currentTag));
+
+  if (pt == MFRC522::PICC_TYPE_MIFARE_UL) {
+    currentTag.tagSource = TAG_SRC_UNKNOWN_NTAG;
+    tagRead = rfidReadNTAGTag(&currentTag);
+    if (!tagRead) rfid.PICC_HaltA();
+  } else {
+    rfid.PICC_HaltA();
+    rfid.PCD_StopCrypto1();
+    rfid.PCD_AntennaOff();
+    delay(30);
+    rfid.PCD_AntennaOn();
+    delay(20);
+    tagRead = rfidReadBambuTag(&currentTag);
+    if (tagRead) currentTag.tagSource = TAG_SRC_BAMBU;
+  }
+
+  if (tagRead) {
+    DBGF("[RFID] Tag read OK: %s / %s  color=#%02X%02X%02X\n",
+         currentTag.filamentType, currentTag.detailedType,
+         currentTag.colorR, currentTag.colorG, currentTag.colorB);
+    ledSetTagColor(&currentTag);
+    appState = S_SHOW_TAG;
+    drawTagInfo(&currentTag, 0);
+  } else {
+    delay(40);
+  }
 }

@@ -114,6 +114,7 @@ export class MockBackend implements Backend {
   ]);
 
   private bmSynced = true;
+  private fullPack = false;
   private catalog: BambuManCatalogEntry[] = [...DEMO_CATALOG];
   private selectedDump = 'TigerTag_PLA_Orange_9510C2A3.bin';
   private appState = 'MAIN_MENU';
@@ -198,7 +199,12 @@ export class MockBackend implements Backend {
     };
     const localCount = this.files.size;
     const bmCount = this.bmFiles.size;
-    const used = [...this.files.values()].reduce((a, b) => a + b, 0) + [...this.bmFiles.values()].reduce((a, b) => a + b, 0) + 148 * 1024;
+    const roundCluster = (n: number) => (n > 0 ? Math.ceil(n / 4096) * 4096 : 0);
+    const catalogBytes = this.bmSynced ? roundCluster(651975) : 0;
+    const fullBytes = this.fullPack ? roundCluster(7296811) + roundCluster(308520) : 0;
+    const tigerTagBytes = 2 * 4096;
+    const dumpBytes = (localCount + bmCount) * 4096;
+    const used = dumpBytes + catalogBytes + fullBytes + tigerTagBytes;
     return {
       meta,
       network,
@@ -207,6 +213,14 @@ export class MockBackend implements Backend {
         fatUsed: used,
         dumpCount: localCount + bmCount,
         selectedDump: this.selectedDump,
+        fullDownloadInstalled: this.fullPack,
+        fullDownloadTags: this.fullPack ? this.catalog.length : 0,
+        breakdown: {
+          fullDownload: fullBytes,
+          catalog: catalogBytes,
+          tigerTag: tigerTagBytes,
+          dumps: dumpBytes,
+        },
       },
       appState: this.appState,
       lastTag: { ...this.lastTag },
@@ -376,11 +390,16 @@ export class MockBackend implements Backend {
   async fullDownloadBambuMan() {
     await sleep(2500);
     this.bmSynced = true;
+    this.fullPack = true;
     this.catalog = [...DEMO_CATALOG];
-    for (const e of this.catalog) {
-      this.bmFiles.set(`/BM/${e.m}/${e.t}/${e.c}/${e.u}.bin`, 1024);
-    }
     return { ok: true, count: this.catalog.length };
+  }
+
+  async removeFullDownloadBambuMan() {
+    await sleep(700);
+    const had = this.fullPack;
+    this.fullPack = false;
+    return { ok: true, removed: had ? 2 : 0, freed: had ? 7600000 : 0 };
   }
 
   async fetchBambuMan(uid: string, entry?: { m: string; t: string; c: string }) {

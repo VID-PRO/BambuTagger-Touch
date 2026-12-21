@@ -16,7 +16,7 @@ static bool pickColor(uint8_t& r, uint8_t& g, uint8_t& b) {
   const int x0 = (LCD_WIDTH - (cols * bw + (cols - 1) * gapX)) / 2;
   const int y0 = 92;
   while (true) {
-    g_navTab = 3;
+    g_navTab = 2;
     uiSetStatus("Select color", COL_ACC);
     lcd.fillScreen(COL_BG);
     drawStatusBar(); drawSubHeader("Select Color");
@@ -86,7 +86,7 @@ static bool pickTemp(uint16_t& tMin, uint16_t& tMax) {
   const int y0 = 90;
 
   while (true) {
-    g_navTab = 3;
+    g_navTab = 2;
     uiSetStatus("Select temperature", COL_ACC);
     lcd.fillScreen(COL_BG);
     drawStatusBar(); drawSubHeader("Select Temperature");
@@ -163,7 +163,7 @@ void processGen4Manage() {
   unsigned long deadline = millis() + 20000;
   while (millis() < deadline) {
     httpServer.handleClient();
-    if (touchPoll()) { enterMainMenu(); return; }
+    if (touchPoll()) { enterReadTag(); return; }
     ledScanPulse();
 
     // Wait for any card
@@ -182,7 +182,7 @@ void processGen4Manage() {
       rfid.PICC_HaltA();
       showStatus("Tag Tool\nNTAG / Ultralight\nNo MIFARE Classic\nmagic backdoor");
       toolWaitOrTap(5000);
-      enterMainMenu(); return;
+      enterReadTag(); return;
     }
 
     // ---- Probe 1: Gen4 (CF 00000000 CC version command) -----------------
@@ -196,7 +196,7 @@ void processGen4Manage() {
         ledFlash(255, 128, 0, 2);
         showStatus("Tag Tool\nCard lost after\nGen4 probe");
         toolWaitOrTap(5000);
-        enterMainMenu(); return;
+        enterReadTag(); return;
       }
 
       uint8_t uid4[4];
@@ -210,14 +210,14 @@ void processGen4Manage() {
         ledFlash(0, 255, 0, 2);
         showStatus("Tag Tool\nGen1A Magic Card\nUID writable via\n0x40/0x43 backdoor");
         toolWaitOrTap(8000);
-        enterMainMenu(); return;
+        enterReadTag(); return;
       }
       // A failed Gen1A probe may leave the card in HALT/IDLE state.
       if (!rfidReSelect()) {
         DBGLN("[TOOL] re-select after Gen1A probe failed");
         showStatus("Tag Tool\nCard lost after\nGen1A probe");
         toolWaitOrTap(5000);
-        enterMainMenu(); return;
+        enterReadTag(); return;
       }
       memcpy(uid4, rfid.uid.uidByte, 4);
 
@@ -237,14 +237,14 @@ void processGen4Manage() {
           ledFlash(0, 255, 0, 2);
           showStatus("Tag Tool\nGen3 APDU\nMagic Card\nUID writable via APDU");
           toolWaitOrTap(8000);
-          enterMainMenu(); return;
+          enterReadTag(); return;
         }
         // Restore card after failed APDU probe
         if (!rfidReSelect()) {
           DBGLN("[TOOL] re-select after Gen3 probe failed");
           showStatus("Tag Tool\nCard lost after\nGen3 probe");
           toolWaitOrTap(5000);
-          enterMainMenu(); return;
+          enterReadTag(); return;
         }
         memcpy(uid4, rfid.uid.uidByte, 4);
       }
@@ -277,7 +277,7 @@ void processGen4Manage() {
           showStatus("Tag Tool\nStandard MIFARE\nBlock 0 lock is\nhardware (normal)");
         }
         toolWaitOrTap(5000);
-        enterMainMenu(); return;
+        enterReadTag(); return;
       }
 
       // ---- Gen2 confirmed (open or locked) ------------------------------
@@ -372,7 +372,7 @@ void processGen4Manage() {
       }
 
       toolWaitOrTap(8000);
-      enterMainMenu(); return;
+      enterReadTag(); return;
     }
 
     // ---- Gen4 confirmed - read current mode -------------------------------
@@ -430,7 +430,7 @@ void processGen4Manage() {
     rfid.PICC_HaltA();
     rfid.PCD_StopCrypto1();
     toolWaitOrTap(8000);
-    enterMainMenu();
+    enterReadTag();
     return;
   }
 

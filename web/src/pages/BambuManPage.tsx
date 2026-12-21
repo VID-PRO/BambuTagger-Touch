@@ -25,6 +25,10 @@ export function BambuManPage() {
   const [fullBusy, setFullBusy] = useState(false);
   const [fullError, setFullError] = useState<string | null>(null);
   const [fullMessage, setFullMessage] = useState<string | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removeMessage, setRemoveMessage] = useState<string | null>(null);
 
   const [filterMat, setFilterMat] = useState('');
   const [filterName, setFilterName] = useState('');
@@ -143,6 +147,27 @@ export function BambuManPage() {
     }
   };
 
+  const removeFullDownload = async () => {
+    if (!backend || removeBusy) return;
+    setRemoveBusy(true);
+    setRemoveError(null);
+    setRemoveMessage(null);
+    try {
+      const res = await backend.removeFullDownloadBambuMan();
+      setRemoveOpen(false);
+      const text = `Full Download entfernt: ${res.removed} Dateien gelöscht, ${formatBytes(res.freed || 0)} freigegeben.`;
+      setRemoveMessage(text);
+      k.toast(text, 'ok');
+      await Promise.all([loadFiles(true), k.refresh()]);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setRemoveError(msg);
+      k.toast(msg, 'error');
+    } finally {
+      setRemoveBusy(false);
+    }
+  };
+
   const downloadEntry = async (entry: BambuManCatalogEntry) => {
     if (!backend || busyUid) return;
     setBusyUid(entry.u);
@@ -220,6 +245,9 @@ export function BambuManPage() {
   const catalogCount = catalog ? catalog.length : 0;
   const shown = filtered.slice(0, visibleLimit);
   const titleCount = catalog ? catalogCount.toLocaleString('de-DE') : 'Community';
+  const storage = k.status.storage;
+  const fullInstalled = Boolean(storage.fullDownloadInstalled);
+  const fullTags = Number(storage.fullDownloadTags) || 0;
 
   return (
     <>
@@ -244,16 +272,32 @@ export function BambuManPage() {
         }
       >
         <div className="hero-actions" style={{ marginTop: 0 }}>
-          <Button icon={<RefreshCw size={16} />} loading={syncBusy} disabled={syncBusy || fullBusy} onClick={() => void syncCatalog()}>
+          <Button icon={<RefreshCw size={16} />} loading={syncBusy} disabled={syncBusy || fullBusy || removeBusy} onClick={() => void syncCatalog()}>
             {syncBusy ? 'Synchronisiere …' : 'Katalog synchronisieren'}
           </Button>
-          <Button variant="outline" icon={<Download size={16} />} loading={fullBusy} disabled={syncBusy || fullBusy} onClick={() => void fullDownload()}>
+          <Button variant="outline" icon={<Download size={16} />} loading={fullBusy} disabled={syncBusy || fullBusy || removeBusy} onClick={() => void fullDownload()}>
             {fullBusy ? 'Lade alle Tags …' : 'Full Download'}
           </Button>
+          {fullInstalled && (
+            <Button
+              variant="danger-ghost"
+              icon={<Trash2 size={16} />}
+              disabled={syncBusy || fullBusy || removeBusy}
+              onClick={() => setRemoveOpen(true)}
+            >
+              Full Download entfernen
+            </Button>
+          )}
           <span className="muted small">
             „Katalog synchronisieren“ lädt nur die Tag-Liste. „Full Download“ lädt alle Tag-Dumps kompakt auf das Gerät,
             sodass die Bibliothek offline nutzbar ist (kann einige Minuten dauern).
           </span>
+        </div>
+        <div className="muted small" style={{ marginTop: 8 }}>
+          Full Download:{' '}
+          {fullInstalled
+            ? `installiert (${fullTags.toLocaleString('de-DE')} Tags offline verfügbar)`
+            : 'nicht installiert'}
         </div>
         {(syncBusy || fullBusy) && (
           <div className="ota-progress">
@@ -286,6 +330,16 @@ export function BambuManPage() {
         {fullMessage && (
           <Callout tone="success" title="Full Download abgeschlossen">
             {fullMessage}
+          </Callout>
+        )}
+        {removeError && (
+          <Callout tone="danger" title="Entfernen fehlgeschlagen">
+            {removeError}
+          </Callout>
+        )}
+        {removeMessage && (
+          <Callout tone="success" title="Full Download entfernt">
+            {removeMessage}
           </Callout>
         )}
       </Card>
@@ -518,6 +572,28 @@ export function BambuManPage() {
           Die Datei <code>{deleteTarget?.path}</code> wird unwiderruflich vom FAT-Speicher gelöscht.
         </p>
       </Modal>
+      <Modal
+        open={removeOpen}
+        title="Full Download entfernen?"
+        onClose={() => !removeBusy && setRemoveOpen(false)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRemoveOpen(false)} disabled={removeBusy}>
+              Abbrechen
+            </Button>
+            <Button variant="danger" icon={<Trash2 size={16} />} loading={removeBusy} onClick={() => void removeFullDownload()}>
+              Entfernen
+            </Button>
+          </>
+        }
+      >
+        <p>
+          Entfernt die komprimierte Offline-Bibliothek (<code>/BM/pack.bin</code>, <code>/BM/pack.idx</code>) sowie den
+          extrahierten Offline-Cache unter <code>/BM/cache</code> und gibt damit rund 7,3 MB frei. Der Katalog{' '}
+          <code>/BM/catalog.json</code> bleibt erhalten; einzelne Tags können weiterhin bei Bedarf heruntergeladen werden.
+        </p>
+      </Modal>
+
     </>
   );
 }

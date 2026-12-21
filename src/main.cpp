@@ -266,40 +266,27 @@ Preferences prefs;
 //  Application state machine
 // ──────────────────────────────────────────────────────────────
 enum AppState {
-  S_MAIN_MENU,
-  S_READ_TAG,
+  S_READ_TAG,      // Read is the start/home page
   S_SHOW_TAG,
   S_CLONE_SOURCE,
   S_CLONE_TARGET,
   S_DUMP_SELECT,
   S_DUMP_WRITE,
   S_WIFI_INFO,
-  S_GH_BROWSE,     // GitHub OLED browser
+  S_GH_BROWSE,     // GitHub browser
   S_GH_DOWNLOAD,   // downloading dump file to FAT
-  S_BM_BROWSE,     // BambuMan OLED browser (waiting for tag)
+  S_BM_BROWSE,     // BambuMan browser (waiting for tag)
   S_BM_DOWNLOAD,   // BambuMan fetch in progress
-  S_BM_CAT_BROWSE, // BambuMan catalog 4-level OLED browser
+  S_BM_CAT_BROWSE, // BambuMan catalog 4-level browser
   S_OTA_UPDATE,    // OTA firmware update flow
-  S_GEN4_MANAGE    // Gen4 card management (Seal / Unlock)
+  S_GEN4_MANAGE,   // Gen4 card management (Seal / Unlock)
+  S_LIBRARY_MENU   // Library chooser (GitHub / BambuMan)
 };
-AppState appState = S_MAIN_MENU;
+AppState appState = S_READ_TAG;
 
 // ──────────────────────────────────────────────────────────────
 //  Menu
 // ──────────────────────────────────────────────────────────────
-static const char* MENU_ITEMS[] = {
-  "Read Tag",
-  "Clone Tag",
-  "Write Tag",
-  "GitHub Lib",
-  "BambuMan Lib",
-  "Tag Tool",
-  "System",
-  "OTA Update"
-};
-static const int MENU_COUNT = 8;
-int menuSel = 0;
-int menuScroll = 0;
 String bmFetchUid = "";  // UID fetched from BambuMan
 
 // ── Shared display state / SpoolBuddy-style shell helpers ─────
@@ -313,7 +300,7 @@ enum UiButtonStyle : uint8_t {
 
 static char g_statusText[64] = "System Ready";
 static uint16_t g_statusTone = COL_ACC;
-static int8_t g_navTab = 0;  // 0 = Menu, 1 = Read, 2 = Clone, 3 = Write, 4 = Tool, 5 = System
+static int8_t g_navTab = 0;  // 0 = Read, 1 = Clone, 2 = Write, 3 = Library, 4 = Tool, 5 = System
 
 // Forward declarations for display helpers used before definition
 static void drawBtn(int x, int y, int w, int h, uint16_t bg, const char* label);
@@ -329,12 +316,31 @@ static void drawStatusBar();
 static void drawSubHeader(const char* title);
 uint16_t* wordmarkBuffer = nullptr;  // pre‑swapped 118×24 BambuTagger wordmark
 static void drawFooter();
+static void drawLibraryMenu();
 void showStatus(const char* msg);
 static void countDumpFiles(const String& path, int& count);
+// Internal FAT folders (/BM = BambuMan library, /tigertag = TigerTag cache)
+// are hidden from the browser and never treated as user tag dumps.
+static inline bool isInternalFatDirName(const String& name) {
+  return name.equalsIgnoreCase("BM") || name.equalsIgnoreCase("tigertag");
+}
+static uint32_t fatSizeAllocBytes(uint32_t sz) {
+  if (sz == 0) return 0;
+  return ((sz + 4095U) / 4096U) * 4096U;
+}
+static uint32_t fatFileAllocBytes(const char* path) {
+  if (!path || !FFat.exists(path)) return 0;
+  File f = FFat.open(path, "r");
+  if (!f) return 0;
+  uint32_t sz = (uint32_t)f.size();
+  f.close();
+  return fatSizeAllocBytes(sz);
+}
+static void bmGetStorageDetails(bool& installed, int& tags, uint32_t& fullBytes, uint32_t& catalogBytes);
 void drawProgressBar(int pct, const char* phase, const char* label);
 bool bmCatLoadLevel();
 void drawBmCatBrowser();
-void enterMainMenu();
+void enterLibraryMenu();
 void enterReadTag();
 void enterCloneSource();
 void enterWriteTag();
@@ -2420,29 +2426,30 @@ static bool sbTapScroll(int ttx, int tty, int totalRows, int& scrollPos, int sta
 
 static void drawNavIcon(int idx, int cx, int cy, uint16_t color, uint16_t bg) {
   if (idx == 0) {
-    // House / Menu
-    lcd.fillTriangle(cx - 10, cy + 1, cx, cy - 8, cx + 10, cy + 1, color);
-    lcd.fillRect(cx - 7, cy, 14, 8, color);
-    lcd.fillRect(cx - 2, cy + 3, 4, 5, bg);
-  } else if (idx == 1) {
     // Magnifier / Read
     lcd.fillCircle(cx - 2, cy - 2, 6, color);
     lcd.fillCircle(cx - 2, cy - 2, 4, bg);
     lcd.drawLine(cx + 2, cy + 1, cx + 7, cy + 6, color);
     lcd.drawLine(cx + 1, cy + 1, cx + 8, cy + 8, color);
     lcd.drawLine(cx + 1, cy + 2, cx + 6, cy + 7, color);
-  } else if (idx == 2) {
+  } else if (idx == 1) {
     // Two overlapping cards / Clone
     lcd.fillRoundRect(cx - 10, cy - 8, 12, 12, 3, color);
     lcd.fillRoundRect(cx - 2, cy - 4, 12, 12, 3, bg);
     lcd.drawRoundRect(cx - 2, cy - 4, 12, 12, 3, color);
     lcd.drawRoundRect(cx - 1, cy - 3, 10, 10, 2, color);
-  } else if (idx == 3) {
+  } else if (idx == 2) {
     // Tag / Write
     lcd.fillRoundRect(cx - 10, cy - 6, 20, 12, 4, color);
     lcd.fillCircle(cx - 5, cy, 2, bg);
     lcd.fillRect(cx + 1, cy - 2, 6, 2, bg);
     lcd.fillRect(cx + 1, cy + 2, 4, 2, bg);
+  } else if (idx == 3) {
+    // Books / Library
+    lcd.fillRoundRect(cx - 10, cy - 8, 6, 16, 2, color);
+    lcd.fillRoundRect(cx - 2, cy - 8, 6, 16, 2, color);
+    lcd.fillRoundRect(cx + 6, cy - 6, 6, 14, 2, color);
+    lcd.fillRect(cx - 12, cy + 8, 24, 2, color);
   } else if (idx == 4) {
     // Sliders / Tool
     lcd.fillRect(cx - 9, cy - 6, 18, 2, color);
@@ -2466,7 +2473,7 @@ static void drawNavIcon(int idx, int cx, int cy, uint16_t color, uint16_t bg) {
 
 static void drawBottomNav() {
   lcd.fillRect(0, UI_NAV_Y, LCD_WIDTH, UI_NAV_H, COL_BAR);
-  static const char* labels[UI_NAV_TABS] = { "Menu", "Read", "Clone", "Write", "Tool", "System" };
+  static const char* labels[UI_NAV_TABS] = { "Read", "Clone", "Write", "Library", "Tool", "System" };
   int tabW = LCD_WIDTH / UI_NAV_TABS;
   for (int i = 0; i < UI_NAV_TABS; i++) {
     int x = i * tabW;
@@ -2501,10 +2508,10 @@ static bool uiHandleNavTap(int tx, int ty) {
   if (tab < 0) tab = 0;
   if (tab > UI_NAV_TABS - 1) tab = UI_NAV_TABS - 1;
   switch (tab) {
-    case 0: enterMainMenu(); break;
-    case 1: enterReadTag(); break;
-    case 2: enterCloneSource(); break;
-    case 3: enterWriteTag(); break;
+    case 0: enterReadTag(); break;
+    case 1: enterCloneSource(); break;
+    case 2: enterWriteTag(); break;
+    case 3: enterLibraryMenu(); break;
     case 4: g_navTab = 4; appState = S_GEN4_MANAGE; break;
     case 5: enterWifiInfo(); break;
   }
@@ -2604,49 +2611,42 @@ static bool ledScanPulse() {
 // ──────────────────────────────────────────────────────────────
 //  Draw main menu
 // ──────────────────────────────────────────────────────────────
-#define MENU_COLS 2
-#define MENU_ROWS 4
-#define BTN_W 377
-#define BTN_H 70
-#define BTN_GAP_X 14
-#define BTN_GAP_Y 8
-#define MENU_X0 16
-#define MENU_Y0 88
+#define LIB_CARD_XL 20
+#define LIB_CARD_XR 408
+#define LIB_CARD_Y  132
+#define LIB_CARD_W  372
+#define LIB_CARD_H  176
 
-void drawMenu() {
+static void drawLibCard(int x, const char* title, const char* sub1, const char* sub2, bool accent) {
+  uint16_t bg = accent ? COL_ACC_BG : COL_BAR;
+  uint16_t border = accent ? COL_ACC : COL_BORDER;
+  lcd.fillRoundRect(x, LIB_CARD_Y, LIB_CARD_W, LIB_CARD_H, 12, bg);
+  lcd.drawRoundRect(x, LIB_CARD_Y, LIB_CARD_W, LIB_CARD_H, 12, border);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  lcd.setTextDatum(ML_DATUM);
+  lcd.setTextColor(COL_TEXT, bg);
+  lcd.drawString(title, x + 20, LIB_CARD_Y + 38);
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextColor(COL_MUTED, bg);
+  lcd.drawString(sub1, x + 20, LIB_CARD_Y + 74);
+  lcd.drawString(sub2, x + 20, LIB_CARD_Y + 98);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  lcd.setTextDatum(MR_DATUM);
+  lcd.setTextColor(accent ? COL_ACC : COL_DIM, bg);
+  lcd.drawString(">", x + LIB_CARD_W - 20, LIB_CARD_Y + LIB_CARD_H / 2);
+}
+
+static void drawLibraryMenu() {
   uiDefaultStatus();
-  g_navTab = 0;
+  g_navTab = 3;
   lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("Menu");
-  static const char* subtitles[MENU_COUNT] = {
-    "Scan a filament tag", "Copy a tag to a magic card",
-    "Write dumps or NTAG tags", "Browse GitHub dump library",
-    "bambuman.ee community catalog", "Gen2 / Gen4 card tools",
-    "WiFi, memory & device info", "Firmware update"
-  };
-  for (int i = 0; i < MENU_COUNT; i++) {
-    int col = i / MENU_ROWS;
-    int row = i % MENU_ROWS;
-    int x = MENU_X0 + col * (BTN_W + BTN_GAP_X);
-    int y = MENU_Y0 + row * (BTN_H + BTN_GAP_Y);
-    bool accent = (i == 2);  // "Write Tag" highlighted as primary action
-    uint16_t bg = accent ? COL_ACC_BG : COL_BAR;
-    uint16_t border = accent ? COL_ACC : COL_BORDER;
-    lcd.fillRoundRect(x, y, BTN_W, BTN_H, 8, bg);
-    lcd.drawRoundRect(x, y, BTN_W, BTN_H, 8, border);
-    lcd.fillRoundRect(x + 10, y + 16, 4, BTN_H - 32, 2, accent ? COL_ACC : COL_BORDER);
-    lcd.setFont(&fonts::FreeSansBold12pt7b);
-    lcd.setTextDatum(ML_DATUM);
-    lcd.setTextColor(COL_TEXT, bg);
-    lcd.drawString(MENU_ITEMS[i], x + 24, y + 24);
-    lcd.setFont(&fonts::FreeSans9pt7b);
-    lcd.setTextColor(COL_MUTED, bg);
-    lcd.drawString(subtitles[i], x + 24, y + 48);
-    lcd.setFont(&fonts::FreeSansBold12pt7b);
-    lcd.setTextDatum(MR_DATUM);
-    lcd.setTextColor(accent ? COL_ACC : COL_DIM, bg);
-    lcd.drawString(">", x + BTN_W - 16, y + BTN_H / 2);
-  }
+  drawStatusBar(); drawSubHeader("Library");
+  drawLibCard(LIB_CARD_XL, "GitHub Library", "Bambu-Lab-RFID-Library", "Browse and download dumps", false);
+  drawLibCard(LIB_CARD_XR, "BambuMan Library", "bambuman.ee community catalog", "Search tags / full download", true);
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_DIM, COL_BG);
+  lcd.drawString("Choose a tag library", LCD_WIDTH / 2, 344);
   drawFooter(); lcdUpdate();
 }
 
@@ -2959,23 +2959,42 @@ void apiStatus() {
   addNetworkFields(root["network"].to<JsonObject>());
 
   JsonObject storage = root["storage"].to<JsonObject>();
+  uint32_t fatUsed = 0;
   {
     DisplayPauseGuard _dpg;
     storage["fatTotal"] = (int)FFat.totalBytes();
-    storage["fatUsed"] = (int)FFat.usedBytes();
+    fatUsed = (uint32_t)FFat.usedBytes();
+    storage["fatUsed"] = (int)fatUsed;
   }
   int dumps = 0; countDumpFiles("/", dumps);
   storage["dumpCount"] = dumps;
   storage["selectedDump"] = String(selectedDumpPath);
+  {
+    bool bmInstalled = false;
+    int bmTags = 0;
+    uint32_t bmBytes = 0, catBytes = 0;
+    bmGetStorageDetails(bmInstalled, bmTags, bmBytes, catBytes);
+    uint32_t ttBytes = fatFileAllocBytes("/tigertag/tables.bin");
+    uint32_t accounted = bmBytes + catBytes + ttBytes;
+    uint32_t dumpBytes = fatUsed > accounted ? fatUsed - accounted : 0;
+    storage["fullDownloadInstalled"] = bmInstalled;
+    storage["fullDownloadTags"] = bmTags;
+    JsonObject bd = storage.createNestedObject("breakdown");
+    bd["fullDownload"] = (int)bmBytes;
+    bd["catalog"] = (int)catBytes;
+    bd["tigerTag"] = (int)ttBytes;
+    bd["dumps"] = (int)dumpBytes;
+  }
 
   static const char* stateNames[] = {
-    "MAIN_MENU", "READ_TAG", "SHOW_TAG", "CLONE_SRC", "CLONE_TGT",
+    "READ_TAG", "SHOW_TAG", "CLONE_SRC", "CLONE_TGT",
     "DUMP_SELECT", "DUMP_WRITE", "WIFI_INFO", "GH_BROWSE", "GH_DOWNLOAD",
-    "BM_BROWSE", "BM_DOWNLOAD", "BM_CAT_BROWSE", "OTA_UPDATE", "GEN4_MANAGE"
+    "BM_BROWSE", "BM_DOWNLOAD", "BM_CAT_BROWSE", "OTA_UPDATE", "GEN4_MANAGE",
+    "LIBRARY_MENU"
   };
   int stateIdx = (int)appState;
   root["appState"] = (stateIdx >= 0 && stateIdx < (int)(sizeof(stateNames) / sizeof(stateNames[0])))
-                       ? stateNames[stateIdx] : "MAIN_MENU";
+                       ? stateNames[stateIdx] : "READ_TAG";
 
   JsonObject ltObj = root["lastTag"].to<JsonObject>();
   tagInfoToJson(ltObj, &currentTag);
@@ -3250,11 +3269,18 @@ static void deleteAllDumpsRecursive(const String& path, int& count) {
     if (!dir || !dir.isDirectory()) return;
     File f = dir.openNextFile();
     while (f) {
-      String sub = p == "/" ? "/" + String(f.name()) : p + "/" + f.name();
-      if (f.isDirectory()) self(sub, self);
-      else if (String(f.name()).endsWith(".bin")) total++;
+      String fn = f.name();
+      int sl = fn.lastIndexOf('/');
+      String seg = sl >= 0 ? fn.substring(sl + 1) : fn;
+      String sub = p == "/" ? "/" + fn : p + "/" + fn;
+      if (f.isDirectory()) {
+        if (!isInternalFatDirName(seg)) self(sub, self);
+      } else if (seg.endsWith(".bin")) {
+        total++;
+      }
       f = dir.openNextFile();
     }
+    dir.close();
   };
   countBin(path, countBin);
 
@@ -3271,18 +3297,23 @@ static void deleteAllDumpsRecursive(const String& path, int& count) {
     if (!dir || !dir.isDirectory()) return;
     File f = dir.openNextFile();
     while (f) {
-      String sub = p == "/" ? "/" + String(f.name()) : p + "/" + f.name();
+      String fn = f.name();
+      int sl = fn.lastIndexOf('/');
+      String seg = sl >= 0 ? fn.substring(sl + 1) : fn;
+      String sub = p == "/" ? "/" + fn : p + "/" + fn;
       if (f.isDirectory()) {
-        self(sub, self);
-        if (!sub.startsWith("/BM")) {
+        if (!isInternalFatDirName(seg)) {
+          self(sub, self);
           File check = FFat.open(sub);
           if (check && check.isDirectory()) {
             File child = check.openNextFile();
             if (!child) FFat.rmdir(sub);
+            if (child) child.close();
           }
+          if (check) check.close();
         }
       } else {
-        if (String(f.name()).endsWith(".bin")) {
+        if (seg.endsWith(".bin")) {
           if (FFat.remove(sub)) count++;
           done++;
           if (millis() - lastDraw > 200 && total > 0) {
@@ -3295,6 +3326,7 @@ static void deleteAllDumpsRecursive(const String& path, int& count) {
       }
       f = dir.openNextFile();
     }
+    dir.close();
   };
   delRec(path, delRec);
 }
@@ -3420,11 +3452,11 @@ void drawProgressBar(int pct, const char* phase, const char* label) {
 // Internal OTA flash — used by both OLED flow and web API
 // Returns empty string on success, error message on failure
 
-void enterMainMenu() {
-  DBGLN("[STATE] -> MAIN_MENU");
-  appState = S_MAIN_MENU;
+void enterLibraryMenu() {
+  DBGLN("[STATE] -> LIBRARY_MENU");
+  appState = S_LIBRARY_MENU;
   ledOff();
-  drawMenu();
+  drawLibraryMenu();
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -3560,6 +3592,7 @@ void setupHTTPServer() {
   httpServer.on("/api/bm/list", HTTP_GET, apiBmList);
   httpServer.on("/api/bm/sync", HTTP_POST, apiBmSync);
   httpServer.on("/api/bm/sync/quick", HTTP_POST, apiBmSyncQuick);
+  httpServer.on("/api/bm/full/remove", HTTP_POST, apiBmRemoveFull);
   httpServer.on("/api/bm/catalog", HTTP_GET,  apiBmCatalog);
   httpServer.on("/api/ota/check",  HTTP_GET,  apiOtaCheck);
   httpServer.on("/api/ota/update", HTTP_POST, apiOtaUpdate);
@@ -3742,6 +3775,7 @@ void setup() {
                   FFat.usedBytes(), FFat.totalBytes());
     ttRuntimeSetStorageBusyHook(ttStorageBusyHook);
     ttRuntimeBegin(&FFat, "/tigertag");
+    bmPackCleanupOrphan();
   }
 
   // ── WiFi ────────────────────────────────────────────────
@@ -3759,8 +3793,8 @@ void setup() {
 
   // ── Show main menu ───────────────────────────────────────
   delay(200);
-  DBGLN("drawMenu...");
-  drawMenu();
+  DBGLN("enterReadTag...");
+  enterReadTag();
   DBGLN("setup done");
 }
 
@@ -3793,30 +3827,15 @@ static void handleTouch() {
       consumed = true;
       int ttx = touchStartX, tty = touchStartY;
       if (uiHandleNavTap(ttx, tty)) { touchStartX = -1; return; }
-      if (tty < UI_HEADER_H && appState != S_MAIN_MENU) { enterMainMenu(); touchStartX = -1; return; }
+      if (tty < UI_HEADER_H && appState != S_READ_TAG) { enterReadTag(); touchStartX = -1; return; }
       switch (appState) {
-        case S_MAIN_MENU: {
-          int col = (ttx - MENU_X0) / (BTN_W + BTN_GAP_X);
-          int row = (tty - MENU_Y0) / (BTN_H + BTN_GAP_Y);
-          int idx = row + col * MENU_ROWS;
-          if (idx >= 0 && idx < MENU_COUNT && ttx >= MENU_X0 && tty >= MENU_Y0 &&
-              col < MENU_COLS && row < MENU_ROWS) {
-            int x0 = MENU_X0 + col * (BTN_W + BTN_GAP_X);
-            int y0 = MENU_Y0 + row * (BTN_H + BTN_GAP_Y);
-            if (ttx >= x0 && ttx <= x0 + BTN_W && tty >= y0 && tty <= y0 + BTN_H) {
-              menuSel = idx;
-              menuScroll = (idx < 2) ? 0 : idx - 1;
-              drawMenu();
-              switch (idx) {
-                case 0: enterReadTag(); break;
-                case 1: enterCloneSource(); break;
-                case 2: enterWriteTag(); break;
-                case 3: ghDepth = 0; enterGhBrowse("", true); break;
-                case 4: enterBmBrowse(); break;
-                case 5: appState = S_GEN4_MANAGE; break;
-                case 6: enterWifiInfo(); break;
-                case 7: appState = S_OTA_UPDATE; break;
-              }
+        case S_LIBRARY_MENU: {
+          if (tty >= LIB_CARD_Y && tty <= LIB_CARD_Y + LIB_CARD_H) {
+            if (ttx >= LIB_CARD_XL && ttx <= LIB_CARD_XL + LIB_CARD_W) {
+              ghDepth = 0;
+              enterGhBrowse("", false);
+            } else if (ttx >= LIB_CARD_XR && ttx <= LIB_CARD_XR + LIB_CARD_W) {
+              enterBmBrowse();
             }
           }
           break;
@@ -3843,6 +3862,11 @@ static void handleTouch() {
           break;
         }
         case S_WIFI_INFO:
+          if (ttx >= SYS_OTA_BTN_X && ttx <= SYS_OTA_BTN_X + SYS_OTA_BTN_W &&
+              tty >= SYS_OTA_BTN_Y && tty <= SYS_OTA_BTN_Y + SYS_OTA_BTN_H) {
+            appState = S_OTA_UPDATE;
+            break;
+          }
           if (ttx >= SYS_DEL_BTN_X && ttx <= SYS_DEL_BTN_X + SYS_DEL_BTN_W &&
               tty >= SYS_DEL_BTN_Y && tty <= SYS_DEL_BTN_Y + SYS_DEL_BTN_H) {
             lcd.fillScreen(COL_BG);
@@ -3988,9 +4012,9 @@ void loop() {
   switch (appState) {
 
     // ── Main menu – handled by touch ──────────────────────
-    case S_MAIN_MENU:
     case S_SHOW_TAG:
     case S_WIFI_INFO:
+    case S_LIBRARY_MENU:
       // handled by handleTouch() above
       break;
 
@@ -4040,7 +4064,7 @@ void loop() {
       break;
 
     default:
-      enterMainMenu();
+      enterReadTag();
       break;
   }
 }
