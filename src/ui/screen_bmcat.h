@@ -298,6 +298,34 @@ static bool bmCopyStreamToPack(WiFiClient* stream, File& packF, uint32_t bytes,
   return true;
 }
 
+static bool bmInflateFromPack(File& pf, uint32_t csize, uint8_t* out, size_t outCap) {
+  static tinfl_decompressor inflator;
+  static uint8_t inBuf[512];
+  tinfl_init(&inflator);
+  long remain = (long)csize;
+  size_t outPos = 0;
+  bool done = false;
+  while (remain > 0) {
+    size_t inLen = min((long)sizeof(inBuf), remain);
+    if (pf.read(inBuf, inLen) != inLen) return false;
+    remain -= inLen;
+    size_t inOfs = 0;
+    while (inOfs < inLen && !done) {
+      size_t inUsed = inLen - inOfs;
+      size_t outLen = outCap - outPos;
+      if (outLen == 0) return false;
+      tinfl_status st = tinfl_decompress(&inflator, inBuf + inOfs, &inUsed,
+                                         out, out + outPos, &outLen,
+                                         TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+      if (st < 0) return false;
+      inOfs += inUsed;
+      outPos += outLen;
+      if (st == TINFL_STATUS_DONE) { done = true; break; }
+    }
+  }
+  return done && outPos == outCap;
+}
+
 static bool bmPackExtract(const String& uid, const String& outPath) {
   DisplayPauseGuard _dpg;
   if (!FFat.exists(BM_PACK_IDX) || !FFat.exists(BM_PACK_PATH)) return false;
