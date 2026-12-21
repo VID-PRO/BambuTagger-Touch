@@ -320,30 +320,26 @@ static bool bmPackExtract(const String& uid, const String& outPath) {
   if (rec.method != 0 && rec.method != 8) return false;
 
   uint8_t* comp = (uint8_t*)malloc(rec.csize);
-  if (!comp) return false;
+  uint8_t* dumpTmp = (uint8_t*)malloc(DUMP_SIZE);
+  if (!comp || !dumpTmp) { free(comp); free(dumpTmp); return false; }
   File pf = FFat.open(BM_PACK_PATH, "r");
   bool ok = false;
   if (pf) {
-    if (pf.seek(rec.offset)) ok = (pf.read(comp, rec.csize) == rec.csize);
+    if (pf.seek(rec.offset)) {
+      if (rec.method == 0) ok = (rec.csize == DUMP_SIZE && pf.read(dumpTmp, DUMP_SIZE) == DUMP_SIZE);
+      else ok = bmInflateFromPack(pf, rec.csize, dumpTmp, DUMP_SIZE);
+    }
     pf.close();
   }
-  uint8_t dumpTmp[DUMP_SIZE];
-  if (ok) {
-    if (rec.method == 0) {
-      if (rec.csize == DUMP_SIZE) memcpy(dumpTmp, comp, DUMP_SIZE);
-      else ok = false;
-    } else {
-      ok = (tinfl_decompress_mem_to_mem(dumpTmp, DUMP_SIZE, comp, rec.csize, 0) == DUMP_SIZE);
-    }
-  }
   free(comp);
-  if (!ok) return false;
+  if (!ok) { free(dumpTmp); return false; }
 
   ensureParentDirs(outPath);
   File out = FFat.open(outPath, "w");
-  if (!out) return false;
+  if (!out) { free(dumpTmp); return false; }
   ok = (out.write(dumpTmp, DUMP_SIZE) == DUMP_SIZE);
   out.close();
+  free(dumpTmp);
   if (!ok) FFat.remove(outPath);
   return ok;
 }
