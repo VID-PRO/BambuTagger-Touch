@@ -1311,11 +1311,27 @@ static const uint8_t GEN4_PW[4] = { 0x00, 0x00, 0x00, 0x00 };
 static bool gen4Detect() {
   uint8_t cmd[6];
   cmd[0] = 0xCF;  memcpy(cmd + 1, GEN4_PW, 4);  cmd[5] = 0xCC;
-  uint8_t resp[10]; uint8_t respLen = sizeof(resp);
-  if (!rfidRawCmd(cmd, 6, resp, &respLen)) return false;
-  return respLen >= 5 &&
-         resp[0] == 0x00 && resp[1] == 0x00 && resp[2] == 0x00 &&
-         resp[3] == 0x02 && resp[4] == 0xAA;
+  uint8_t resp[12]; uint8_t respLen = sizeof(resp);
+  bool got = rfidRawCmd(cmd, 6, resp, &respLen);
+  if (!got) {
+    // Some GTU/GDM/USCUID variants answer with a raw/4-bit ACK or an odd CRC.
+    // Retry the same CRC-A framed command and inspect the response ourselves.
+    uint8_t pkt[8];
+    memcpy(pkt, cmd, 6);
+    byte crc[2];
+    if (rfid.PCD_CalculateCRC(pkt, 6, crc) == MFRC522::STATUS_OK) {
+      pkt[6] = crc[0]; pkt[7] = crc[1];
+      uint8_t rl = sizeof(resp); uint8_t vBits = 0;
+      MFRC522::StatusCode s = rfid.PCD_TransceiveData(
+          pkt, 8, resp, &rl, &vBits, 0, false);
+      if (s == MFRC522::STATUS_OK) { respLen = rl; got = true; }
+    }
+  }
+  if (!got || respLen < 4) return false;
+  // Genuine version reply starts with 00 00 00 <version> (e.g. 00 00 00 02 AA).
+  if (resp[0] != 0x00 || resp[1] != 0x00 || resp[2] != 0x00) return false;
+  if (resp[3] == 0x00 || resp[3] > 0x20) return false;
+  return true;
 }
 
 /* Write one 16-byte block on a Gen4 card via CF <pw> CD <block> <data>.
