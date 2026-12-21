@@ -179,16 +179,21 @@ static bool bmReadExact(WiFiClient* s, uint8_t* buf, int n) {
   int got = 0;
   unsigned long t0 = millis();
   while (got < n) {
-    if (!s->connected() && !s->available()) return false;
-    int r = s->readBytes(buf + got, n - got);
-    if (r > 0) {
-      got += r;
-      t0 = millis();
-    } else if (millis() - t0 > 10000) return false;
-    else {
-      delay(2);
-      yield();
+    int avail = s->available();
+    if (avail > 0) {
+      int want = n - got;
+      if (avail < want) want = avail;
+      int r = s->read(buf + got, want);
+      if (r > 0) {
+        got += r;
+        t0 = millis();
+        continue;
+      }
     }
+    if (!s->connected() && s->available() <= 0) return false;
+    if (millis() - t0 > 20000) return false;  // network stall -> abort cleanly
+    delay(2);
+    yield();
   }
   return true;
 }
@@ -468,6 +473,38 @@ static bool bmPackExtract(const String& uid, const String& outPath) {
   return ok;
 }
 
+// Read the ZIP EOCD from the last 512 bytes and return the central-directory offset.
+// Local file entries end exactly there; using that as progress denominator makes the
+// stream progress reach 100% instead of stopping at ~85% (the CD is not streamed).
+static long bmFindCentralDirOffset(const String& zipUrl, long fileSize) {
+  if (fileSize <= 22) return -1;
+  uint8_t tail[512] = {};
+  long ts = fileSize - 512;
+  if (ts < 0) ts = 0;
+  HTTPClient hc;
+  hc.begin(zipUrl);
+  hc.addHeader("User-Agent", "Mozilla/5.0 (compatible; BambuTagger/1.0; ESP32)");
+  hc.addHeader("Range", "bytes=" + String(ts) + "-");
+  int code = hc.GET();
+  if (code != 200 && code != 206) { hc.end(); return -1; }
+  WiFiClient* s = hc.getStreamPtr();
+  int want = (int)min((long)512, fileSize - ts);
+  bool ok = bmReadExact(s, tail, want);
+  hc.end();
+  if (!ok || want < 22) return -1;
+  for (int i = want - 22; i >= 0; i--) {
+    if (tail[i] == 0x50 && tail[i+1] == 0x4B && tail[i+2] == 0x05 && tail[i+3] == 0x06) {
+      long cd_size = (long)tail[i+12] | ((long)tail[i+13] << 8)
+                   | ((long)tail[i+14] << 16) | ((long)tail[i+15] << 24);
+      long cd_offset = (long)tail[i+16] | ((long)tail[i+17] << 8)
+                     | ((long)tail[i+18] << 16) | ((long)tail[i+19] << 24);
+      if (cd_offset > 22 && cd_offset + cd_size <= fileSize) return cd_offset;
+      break;
+    }
+  }
+  return -1;
+}
+
 static bool bmQuickSyncCatalog(bool showProgress, BmSyncResult& res) {
   res.ok = false; res.count = 0; res.error = "";
   if (WiFi.status() != WL_CONNECTED) { res.error = "Kein WLAN"; return false; }
@@ -617,6 +654,9 @@ static bool bmFullSyncCatalog(bool showProgress, BmSyncResult& res) {
   }
   if (fileSize <= 0) { res.error = "HEAD fehlgeschlagen"; return false; }
 
+  long streamEnd = fileSize;
+  long cdOff = bmFindCentralDirOffset(zipUrl, fileSize);
+  if (cdOff > 1024 && cdOff < fileSize) streamEnd = cdOff;
   if (showProgress) { bmProgressScreen("3/4 Download & extract..."); ledSet(255,200,0); }
   File catF, packF, idxF;
   {
@@ -667,7 +707,7 @@ static bool bmFullSyncCatalog(bool showProgress, BmSyncResult& res) {
     uint8_t fname[280];
     { DisplayPauseGuard _dpg; catF.print("["); }
     bool firstCat = true;
-    unsigned long lastDraw = 0;
+    int lastPct = -1;
 
     while (true) {
       uint32_t sig = 0;
@@ -697,11 +737,14 @@ static bool bmFullSyncCatalog(bool showProgress, BmSyncResult& res) {
       }
       String path = String((char*)fname);
 
-      if (showProgress && millis() - lastDraw > 500) {
-        lastDraw = millis();
-        int pct = fileSize > 0 ? (int)(downloaded * 100LL / fileSize) : 0;
-        bmProgressScreen("3/4 Extracting...", (String(count) + " files").c_str(), pct);
-        yield();
+      if (showProgress) {
+        int pct = streamEnd > 0 ? (int)(downloaded * 100LL / streamEnd) : 0;
+        if (pct > 100) pct = 100;
+        if (pct != lastPct) {
+          lastPct = pct;
+          bmProgressScreen("3/4 Extracting...", (String(count) + " files").c_str(), pct);
+          yield();
+        }
       }
 
       if (!path.endsWith("/data.bin")) {
@@ -757,6 +800,9 @@ static bool bmFullSyncCatalog(bool showProgress, BmSyncResult& res) {
       if (readError || fatError) break;
       if (count % 50 == 0) yield();
     }
+    if (showProgress && lastPct < 100) {
+      bmProgressScreen("4/4 Finishing...", (String(count) + " files").c_str(), 100);
+    }
     { DisplayPauseGuard _dpg; catF.print("]"); catF.flush(); catF.close(); packF.flush(); packF.close(); idxF.flush(); idxF.close(); }
     hc.end();
   }
@@ -774,6 +820,12 @@ static bool bmFullSyncCatalog(bool showProgress, BmSyncResult& res) {
 void apiBmSync() {
   BmSyncResult res;
   bool ok = bmFullSyncCatalog(true, res);
+  if (ok) {
+    bmProgressScreen("Done!", (String(res.count) + " files").c_str());
+    ledFlash(0, 255, 0, 3);
+  } else {
+    showStatus2("BambuMan Sync", res.error.c_str());
+  }
   DynamicJsonDocument doc(256);
   doc["ok"] = ok;
   doc["count"] = res.count;
@@ -786,6 +838,13 @@ void apiBmSync() {
 void apiBmSyncQuick() {
   BmSyncResult res;
   bool ok = bmQuickSyncCatalog(true, res);
+  if (ok) {
+    bmCacheInvalidate();
+    bmProgressScreen("Done!", (String(res.count) + " entries").c_str());
+    ledFlash(0, 255, 0, 3);
+  } else {
+    showStatus2("BambuMan Sync", res.error.c_str());
+  }
   DynamicJsonDocument doc(256);
   doc["ok"] = ok;
   doc["count"] = res.count;
