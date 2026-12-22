@@ -1194,6 +1194,13 @@ struct CatalogProduct {
   char title[64];
   char brand[32];
   char material[24];
+  // Extra TigerTag+ metadata used by the split catalog search filters.
+  char series[40];
+  char aspect1[24];
+  char aspect2[24];
+  char name[40];
+  char colorHex[12];
+  bool multiColor;
 };
 
 // TigerTag+ writer for an official product from the TigerTag catalogue.

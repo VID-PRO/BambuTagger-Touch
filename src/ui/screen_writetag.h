@@ -544,6 +544,7 @@ static const int kbBottomC[5] = { KB_SPACE, KB_DEL, KB_CLR, KB_CANCEL, KB_OK };
 static char* kbEditBuf = pickMatQuery;
 static size_t kbEditCap = sizeof(pickMatQuery);
 static const char* kbEditTitle = "Search Materials";
+static const char* kbEditHint = "Type to search...";
 
 static void kbDrawQuery() {
   int width = LCD_WIDTH - 2 * LIST_X;
@@ -556,7 +557,7 @@ static void kbDrawQuery() {
     lcd.drawString(kbEditBuf, LIST_X + 16, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
   } else {
     lcd.setTextColor(COL_MUTED, COL_BAR);
-    lcd.drawString("Type to search...", LIST_X + 16, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
+    lcd.drawString(kbEditHint, LIST_X + 16, PICK_SEARCH_Y + PICK_SEARCH_H / 2);
   }
   lcdUpdate();
 }
@@ -656,6 +657,7 @@ static int pickCreateFromItems(const char* title) {
   pickMatQuery[0] = '\0';
   kbEditBuf = pickMatQuery;
   kbEditCap = sizeof(pickMatQuery);
+  kbEditHint = pickSearchHint;
   pickBuildFilter();
   int scrollPx = 0;
   pickRedrawList(title, scrollPx);
@@ -872,9 +874,15 @@ static void processCreateOpenTag3D() {
 }
 
 // ---- Catalog search (official TigerTag+ product ids) ----
-static CatalogProduct catalogProducts[8];
+// Split search: the user filters the catalogue by brand, type/subtype and
+// colour. Brand is resolved to the official brand id when possible; the
+// remaining fields are sent as full-text terms and verified locally against
+// the product's material, aspect and colour metadata.
+static CatalogProduct catalogProducts[24];
 static int catalogProductCount = 0;
-static char catalogQuery[40] = "";
+static char catalogBrand[32] = "";
+static char catalogType[40] = "";
+static char catalogColor[32] = "";
 
 static bool catalogJsonEscape(const char* in, char* out, size_t outCap) {
   size_t p = 0;
@@ -892,15 +900,248 @@ static bool catalogJsonEscape(const char* in, char* out, size_t outCap) {
   return true;
 }
 
-// Returns number of results (>=0), or -1 if the API/network failed.
-static int catalogSearchProducts(const char* query) {
+static bool catalogEqualsCI(const char* a, const char* b) {
+  while (*a && *b) {
+    if (pickLowerCh(*a) != pickLowerCh(*b)) return false;
+    a++; b++;
+  }
+  return *a == '\0' && *b == '\0';
+}
+
+static bool catalogTokEq(const char* tok, size_t n, const char* lowerWord) {
+  if (n != strlen(lowerWord)) return false;
+  for (size_t i = 0; i < n; i++)
+    if (pickLowerCh(tok[i]) != lowerWord[i]) return false;
+  return true;
+}
+
+static uint16_t catalogResolveBrandId(const char* brand) {
+  if (!brand || !brand[0]) return 0;
+  uint16_t matchId = 0;
+  for (int i = 0; i < ttBrandsCount; i++) {
+    if (ttBrands[i].id == 65535) continue;
+    if (catalogEqualsCI(brand, ttBrands[i].label)) return (uint16_t)ttBrands[i].id;
+  }
+  // Also accept a unique partial brand name (e.g. "Bambu" -> "Bambu Lab").
+  int matches = 0;
+  size_t n = strlen(brand);
+  for (int i = 0; i < ttBrandsCount; i++) {
+    if (ttBrands[i].id == 65535) continue;
+    if (pickContainsCI(ttBrands[i].label, brand, n)) {
+      matches++;
+      matchId = (uint16_t)ttBrands[i].id;
+      if (matches > 1) return 0;
+    }
+  }
+  return matches == 1 ? matchId : 0;
+}
+
+static void catalogTrimCopy(char* dst, size_t cap, const char* src) {
+  if (!dst || cap == 0) return;
+  if (!src) { dst[0] = '\0'; return; }
+  while (*src == ' ' || *src == '\t') src++;
+  size_t len = strlen(src);
+  while (len > 0 && (src[len - 1] == ' ' || src[len - 1] == '\t')) len--;
+  if (len >= cap) len = cap - 1;
+  memcpy(dst, src, len);
+  dst[len] = '\0';
+}
+
+static void catalogCompact(const char* in, char* out, size_t cap) {
+  size_t n = 0;
+  for (const char* p = in; p && *p && n + 1 < cap; p++) {
+    char c = *p;
+    if (c == ' ' || c == '\t' || c == '-' || c == '/' || c == '_' || c == '.' || c == '\\') continue;
+    out[n++] = pickLowerCh(c);
+  }
+  out[n] = '\0';
+}
+
+static bool catalogTokenMatch(const char* hay, const char* compactHay,
+                              const char* tok, size_t n) {
+  if (pickContainsCI(hay, tok, n)) return true;
+  char ct[48];
+  size_t cn = 0;
+  for (size_t i = 0; i < n && cn + 1 < sizeof(ct); i++) {
+    char c = tok[i];
+    if (c == ' ' || c == '\t' || c == '-' || c == '/' || c == '_' || c == '.' || c == '\\') continue;
+    ct[cn++] = pickLowerCh(c);
+  }
+  ct[cn] = '\0';
+  if (cn > 0 && strstr(compactHay, ct)) return true;
+  if (catalogTokEq(tok, n, "grey") &&
+      (pickContainsCI(hay, "gray", 4) || strstr(compactHay, "gray"))) return true;
+  if (catalogTokEq(tok, n, "gray") &&
+      (pickContainsCI(hay, "grey", 4) || strstr(compactHay, "grey"))) return true;
+  return false;
+}
+
+static bool catalogIsTokenSep(char c) {
+  return c == ' ' || c == '\t' || c == '/';
+}
+
+static bool catalogQueryTokensMatch(const char* query, const char* hay,
+                                    const char* compactHay) {
+  if (!query || !query[0]) return true;
+  const char* p = query;
+  while (*p) {
+    while (catalogIsTokenSep(*p)) p++;
+    if (!*p) break;
+    const char* q = p;
+    while (*p && !catalogIsTokenSep(*p)) p++;
+    if (!catalogTokenMatch(hay, compactHay, q, (size_t)(p - q))) return false;
+  }
+  return true;
+}
+
+static void catalogAppendPart(char* hay, size_t cap, const char* part) {
+  if (!hay || !part || !part[0]) return;
+  size_t len = strlen(hay);
+  if (len + 1 >= cap) return;
+  if (len > 0) { hay[len++] = ' '; hay[len] = '\0'; }
+  strncat(hay, part, cap - len - 1);
+}
+
+// Mirrors the official TigerTag catalogue colour families (black, white,
+// grey, red, orange, yellow, green, blue, purple, pink, brown, multi).
+static const char* catalogColorFamily(const CatalogProduct& p) {
+  if (p.multiColor) return "multi";
+  float r = p.colorR / 255.0f, g = p.colorG / 255.0f, b = p.colorB / 255.0f;
+  float mx = r; if (g > mx) mx = g; if (b > mx) mx = b;
+  float mn = r; if (g < mn) mn = g; if (b < mn) mn = b;
+  float l = (mx + mn) * 0.5f;
+  float c = mx - mn;
+  float s = (c == 0.0f) ? 0.0f : c / (1.0f - fabsf(2.0f * l - 1.0f));
+  if (l < 0.13f) return "black";
+  if (s < 0.14f || c < 0.08f) return l > 0.86f ? "white" : (l < 0.2f ? "black" : "grey");
+  if (l > 0.92f) return "white";
+  float h = 0.0f;
+  if (c > 0.0f) {
+    if (mx == r) h = fmodf((g - b) / c, 6.0f);
+    else if (mx == g) h = (b - r) / c + 2.0f;
+    else h = (r - g) / c + 4.0f;
+    h *= 60.0f;
+    h = fmodf(h + 360.0f, 360.0f);
+  }
+  if (h >= 15.0f && h < 50.0f && (l < 0.45f || s < 0.45f)) return "brown";
+  if (h < 12.0f || h >= 345.0f) return l > 0.75f ? "pink" : "red";
+  if (h < 40.0f) return "orange";
+  if (h < 68.0f) return "yellow";
+  if (h < 165.0f) return "green";
+  if (h < 255.0f) return "blue";
+  if (h < 290.0f) return "purple";
+  return "pink";
+}
+
+static bool catalogProductMatches(const CatalogProduct& p, uint16_t brandId,
+                                  const char* brand, const char* type, const char* color) {
+  if (brand && brand[0]) {
+    if (brandId != 0) {
+      if (p.brandId != 0 && p.brandId != brandId) return false;
+    } else {
+      char hay[96]; hay[0] = '\0';
+      catalogAppendPart(hay, sizeof(hay), p.brand);
+      catalogAppendPart(hay, sizeof(hay), ttDbBrand(p.brandId));
+      char compact[96];
+      catalogCompact(hay, compact, sizeof(compact));
+      if (!catalogQueryTokensMatch(brand, hay, compact)) return false;
+    }
+  }
+  if (type && type[0]) {
+    char hay[320]; hay[0] = '\0';
+    catalogAppendPart(hay, sizeof(hay), p.material);
+    catalogAppendPart(hay, sizeof(hay), p.aspect1);
+    catalogAppendPart(hay, sizeof(hay), p.aspect2);
+    catalogAppendPart(hay, sizeof(hay), p.series);
+    catalogAppendPart(hay, sizeof(hay), p.title);
+    catalogAppendPart(hay, sizeof(hay), ttDbMaterialLabel(p.matId));
+    catalogAppendPart(hay, sizeof(hay), ttDbMaterialType(p.matId));
+    catalogAppendPart(hay, sizeof(hay), ttDbMaterialFilled(p.matId));
+    catalogAppendPart(hay, sizeof(hay), ttDbAspect(p.asp1));
+    catalogAppendPart(hay, sizeof(hay), ttDbAspect(p.asp2));
+    catalogAppendPart(hay, sizeof(hay), ttDbTypeLabel(p.idType));
+    char compact[320];
+    catalogCompact(hay, compact, sizeof(compact));
+    if (!catalogQueryTokensMatch(type, hay, compact)) return false;
+  }
+  if (color && color[0]) {
+    char hay[160]; hay[0] = '\0';
+    catalogAppendPart(hay, sizeof(hay), p.name[0] ? p.name : p.title);
+    catalogAppendPart(hay, sizeof(hay), p.colorHex);
+    catalogAppendPart(hay, sizeof(hay), catalogColorFamily(p));
+    char compact[160];
+    catalogCompact(hay, compact, sizeof(compact));
+    if (!catalogQueryTokensMatch(color, hay, compact)) return false;
+  }
+  return true;
+}
+
+// Appends full-text search terms understood by the TigerTag API. Some
+// TigerTag aspect names differ from the catalogue's product titles (e.g.
+// "Carbon" is titled "...-CF"), so those are translated for the API request.
+static void catalogAddSearchTokens(const char* src, char* out, size_t cap, bool& first) {
+  if (!src) return;
+  const char* p = src;
+  while (*p) {
+    while (catalogIsTokenSep(*p)) p++;
+    if (!*p) break;
+    const char* q = p;
+    while (*p && !catalogIsTokenSep(*p)) p++;
+    size_t n = (size_t)(p - q);
+    char tok[48];
+    size_t tn = n < sizeof(tok) - 1 ? n : sizeof(tok) - 1;
+    memcpy(tok, q, tn);
+    tok[tn] = '\0';
+    char lower[48];
+    size_t li = 0;
+    for (; li < tn && li + 1 < sizeof(lower); li++) lower[li] = pickLowerCh(tok[li]);
+    lower[li] = '\0';
+
+    const char* next = p;
+    while (catalogIsTokenSep(*next)) next++;
+    const char* nextEnd = next;
+    while (*nextEnd && !catalogIsTokenSep(*nextEnd)) nextEnd++;
+
+    const char* mapped = tok;
+    if (strcmp(lower, "grey") == 0) mapped = "gray";
+    else if (strcmp(lower, "carbon") == 0) {
+      if (!catalogTokEq(next, (size_t)(nextEnd - next), "fiber")) mapped = "CF";
+    } else if (strcmp(lower, "tricolor") == 0) mapped = "Tri-Color";
+    else if (strcmp(lower, "bicolor") == 0 || strcmp(lower, "bi-color") == 0) mapped = "Dual-Color";
+
+    size_t olen = strlen(out), mlen = strlen(mapped);
+    size_t need = (first ? 0 : 1) + mlen;
+    if (olen + need + 1 > cap) break;
+    if (!first) out[olen++] = ' ';
+    memcpy(out + olen, mapped, mlen);
+    out[olen + mlen] = '\0';
+    first = false;
+  }
+}
+
+// Returns number of matching results (>=0), -1 if the API/network failed,
+// or -2 when the API rate limit was hit.
+static int catalogSearchProducts(const char* brand, const char* type, const char* color) {
   catalogProductCount = 0;
   if (WiFi.status() != WL_CONNECTED) return -1;
-  char escaped[96];
-  if (!catalogJsonEscape(query, escaped, sizeof(escaped))) strlcpy(escaped, "", sizeof(escaped));
-  char payload[192];
-  snprintf(payload, sizeof(payload),
-           "{\"search\":\"%s\",\"page\":1,\"per_page\":8}", escaped);
+
+  uint16_t brandId = catalogResolveBrandId(brand);
+  char searchRaw[160] = "";
+  bool first = true;
+  if (!brandId) catalogAddSearchTokens(brand, searchRaw, sizeof(searchRaw), first);
+  catalogAddSearchTokens(type, searchRaw, sizeof(searchRaw), first);
+  catalogAddSearchTokens(color, searchRaw, sizeof(searchRaw), first);
+
+  char escaped[200];
+  if (!catalogJsonEscape(searchRaw, escaped, sizeof(escaped))) strlcpy(escaped, "", sizeof(escaped));
+  char payload[320];
+  if (brandId)
+    snprintf(payload, sizeof(payload),
+             "{\"brand_id\":%u,\"search\":\"%s\",\"page\":1,\"per_page\":24}",
+             (unsigned)brandId, escaped);
+  else
+    snprintf(payload, sizeof(payload),
+             "{\"search\":\"%s\",\"page\":1,\"per_page\":24}", escaped);
 
   String body;
   {
@@ -914,6 +1155,7 @@ static int catalogSearchProducts(const char* query) {
     http.addHeader("Content-Type", "application/json");
     http.addHeader("User-Agent", "BambuTagger-Touch/1.0");
     int code = http.POST((uint8_t*)payload, strlen(payload));
+    if (code == 429) { http.end(); return -2; }
     if (code != HTTP_CODE_OK) { http.end(); return -1; }
     body = http.getString();
     http.end();
@@ -925,6 +1167,12 @@ static int catalogSearchProducts(const char* query) {
   filter["items"][0]["title"] = true;
   filter["items"][0]["brand"] = true;
   filter["items"][0]["material"] = true;
+  filter["items"][0]["series"] = true;
+  filter["items"][0]["aspect1"] = true;
+  filter["items"][0]["aspect2"] = true;
+  filter["items"][0]["name"] = true;
+  filter["items"][0]["color"] = true;
+  filter["items"][0]["color_info"]["type"] = true;
   const char* rfFields[] = {
     "id_type", "id_brand", "id_material", "id_aspect1", "id_aspect2", "id_unit",
     "measure", "color_r", "color_g", "color_b", "color_a",
@@ -933,7 +1181,7 @@ static int catalogSearchProducts(const char* query) {
   for (size_t i = 0; i < sizeof(rfFields) / sizeof(rfFields[0]); i++)
     filter["items"][0]["RFID_Data"][rfFields[i]] = true;
 
-  DynamicJsonDocument doc(8192);
+  DynamicJsonDocument doc(32768);
   if (deserializeJson(doc, body, DeserializationOption::Filter(filter)) != DeserializationError::Ok)
     return -1;
   JsonArray items = doc["items"].as<JsonArray>();
@@ -967,30 +1215,115 @@ static int catalogSearchProducts(const char* query) {
     snprintf(p.title, sizeof(p.title), "%s", item["title"] | "");
     snprintf(p.brand, sizeof(p.brand), "%s", item["brand"] | "");
     snprintf(p.material, sizeof(p.material), "%s", item["material"] | "");
+    snprintf(p.series, sizeof(p.series), "%s", item["series"] | "");
+    snprintf(p.aspect1, sizeof(p.aspect1), "%s", item["aspect1"] | "");
+    snprintf(p.aspect2, sizeof(p.aspect2), "%s", item["aspect2"] | "");
+    snprintf(p.name, sizeof(p.name), "%s", item["name"] | "");
+    snprintf(p.colorHex, sizeof(p.colorHex), "%s", item["color"] | "");
+    const char* colorType = item["color_info"]["type"] | "mono";
+    p.multiColor = (strcmp(colorType, "mono") != 0);
+    if (!catalogProductMatches(p, brandId, brand, type, color)) continue;
     catalogProductCount++;
   }
   return catalogProductCount;
 }
 
+static void catalogDrawForm() {
+  g_navTab = 2;
+  uiSetStatus("TigerTag+ Search", COL_ACC);
+  lcd.fillScreen(COL_BG);
+  drawStatusBar(); drawSubHeader("TigerTag+ Search");
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BG);
+  lcd.drawString("Filter by brand, type/subtype and color", LCD_WIDTH / 2, 96);
+  static const char* names[3] = { "Brand", "Type/Subtype", "Color" };
+  const char* vals[3] = { catalogBrand, catalogType, catalogColor };
+  for (int i = 0; i < 3; i++) {
+    char line[96];
+    if (vals[i][0]) snprintf(line, sizeof(line), "%s: %s", names[i], vals[i]);
+    else snprintf(line, sizeof(line), "%s: Any", names[i]);
+    int y = 118 + i * 62;
+    uiRow(LIST_X, y, LIST_BTN_W, 54, line, vals[i][0] != '\0', vals[i][0] == '\0', false);
+  }
+  uiButton(LIST_X, 320, 360, 52, "Search", UI_BTN_PRIMARY);
+  uiButton(LIST_X + 372, 320, 180, 52, "Clear", UI_BTN_CARD);
+  uiButton(LIST_X + 564, 320, LIST_BTN_W - 564, 52, "Cancel", UI_BTN_CARD);
+  drawFooter(); lcdUpdate();
+}
+
+static void catalogEditField(char* buf, size_t cap, const char* title, const char* hint) {
+  char backup[48];
+  catalogTrimCopy(backup, sizeof(backup), buf);
+  kbEditBuf = buf;
+  kbEditCap = cap;
+  kbEditTitle = title;
+  kbEditHint = hint;
+  bool ok = editSearchQuery();
+  if (ok) {
+    char tmp[48];
+    catalogTrimCopy(tmp, sizeof(tmp), buf);
+    strlcpy(buf, tmp, cap);
+  } else {
+    strlcpy(buf, backup, cap);
+  }
+}
+
 static void processCreateTigerTagCatalog() {
-  catalogQuery[0] = '\0';
   while (true) {
-    kbEditBuf = catalogQuery;
-    kbEditCap = sizeof(catalogQuery);
-    kbEditTitle = "Search Catalog";
-    if (!editSearchQuery()) { enterReadTag(); return; }
-    if (catalogQuery[0] == '\0') {
-      showStatus("Catalog Search\nPlease enter a search term");
+    catalogDrawForm();
+    unsigned long lastActivity = millis();
+    bool doSearch = false, doCancel = false;
+    while (millis() - lastActivity < 60000 && !doSearch && !doCancel) {
+      httpServer.handleClient();
+      int tx, ty;
+      if (touchGet(&tx, &ty)) {
+        lastActivity = millis();
+        while (touchGet(&tx, &ty)) { delay(10); }
+        if (ty >= UI_NAV_Y) {
+          if (uiHandleNavTap(tx, ty)) return;
+        } else if (ty < UI_HEADER_H) {
+          enterReadTag(); return;
+        } else if (tx >= LIST_X && tx <= LIST_X + LIST_BTN_W) {
+          for (int i = 0; i < 3; i++) {
+            int y = 118 + i * 62;
+            if (ty >= y && ty <= y + 54) {
+              if (i == 0) catalogEditField(catalogBrand, sizeof(catalogBrand), "Search Brand", "Brand e.g. Bambu Lab");
+              else if (i == 1) catalogEditField(catalogType, sizeof(catalogType), "Search Type/Subtype", "e.g. PLA Basic or Silk");
+              else catalogEditField(catalogColor, sizeof(catalogColor), "Search Color", "e.g. Red, Black, White");
+              catalogDrawForm();
+              lastActivity = millis();
+              break;
+            }
+          }
+          if (ty >= 320 && ty <= 372) {
+            if (tx <= LIST_X + 360) {
+              doSearch = true;
+            } else if (tx >= LIST_X + 372 && tx <= LIST_X + 372 + 180) {
+              catalogBrand[0] = catalogType[0] = catalogColor[0] = '\0';
+              catalogDrawForm();
+              lastActivity = millis();
+            } else if (tx >= LIST_X + 564) {
+              doCancel = true;
+            }
+          }
+        }
+      }
+      delay(10);
+    }
+    if (doCancel || !doSearch) { enterReadTag(); return; }
+    if (!catalogBrand[0] && !catalogType[0] && !catalogColor[0]) {
+      showStatus("Catalog Search\nEnter brand, type or color");
       delay(1800);
       continue;
     }
     showStatus("Catalog Search\nSearching TigerTag+...");
-    int found = catalogSearchProducts(catalogQuery);
+    int found = catalogSearchProducts(catalogBrand, catalogType, catalogColor);
     if (found < 0) {
-      showStatus("Catalog Search\nTigerTag API unreachable\nCheck WiFi");
+      if (found == -2) showStatus("Catalog Search\nTigerTag API busy\nTry again shortly");
+      else showStatus("Catalog Search\nTigerTag API unreachable\nCheck WiFi");
       delay(2800);
-      enterReadTag();
-      return;
+      continue;
     }
     if (found == 0) {
       showStatus("Catalog Search\nNo products found");
@@ -1007,7 +1340,7 @@ static void processCreateTigerTagCatalog() {
     kbEditTitle = "Filter Products";
     int sel = pickCreateFromItems("Select Product");
     if (sel == -2) return;
-    if (sel < 0 || sel >= catalogProductCount) { enterReadTag(); return; }
+    if (sel < 0 || sel >= found) { enterReadTag(); return; }
     CatalogProduct p = catalogProducts[sel];
     buildTigerTagProduct(p);
     bool foundDia = false;
