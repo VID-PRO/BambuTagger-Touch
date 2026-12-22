@@ -70,8 +70,9 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 ## Features
 
 | Category | Details |
-|----------|---------|
-| **RFID** | Read, clone, and write Bambu Lab MIFARE Classic 1K spool tags; read TigerTag, OpenSpool, OpenTag3D, SpoolEase NTAG formats; **create** TigerTag, OpenSpool, and OpenTag3D tags with interactive material/colour/temperature picker |
+| ---------- | --------- |
+| **RFID** | Read, clone, and write Bambu Lab MIFARE Classic 1K spool tags; read TigerTag, OpenSpool, OpenTag3D, SpoolEase NTAG formats; **create** TigerTag, OpenSpool, and OpenTag3D tags with interactive material/colour/temperature picker; **1 or 2 tags** prompt for every write option (TigerTag twin index/count `0x11`/`0x12`/`0x22`, identical duplicate writes for OpenSpool/OpenTag3D/MIFARE dumps and clones) |
+| **Label printer** | Optional **Clabel CT221B** over Bluetooth LE (TSPL); after every successful write the Touch asks whether to print a 40×30 mm spool label. The label is rendered locally (brand, material/type, colour swatch + hex, temperature, weight, diameter, footer) and printed 203 dpi; the printer is found automatically and its BLE address remembered in NVS |
 | **Magic card support** | Gen1A (0x40/0x43 backdoor), Gen2 (CUID/FUID implicit), Gen3 (APDU), Gen4 (GTU/GDM CF-command) |
 | **Key derivation** | HKDF-SHA256 with Bambu Lab salt — no hardcoded keys |
 | **Touch UI** | SpoolBuddy-style dark 800×480 interface: 40 px header with wordmark, 28 px title bar, live status strip, 48 px bottom navigation (**Read / Clone / Write / Library / Tool / System**) with **Read** as start page, **Library** chooser for GitHub/BambuMan and **System** including OTA update; dark cards, green accents and FreeSans fonts |
@@ -87,26 +88,23 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 
 ## Hardware
 
-<p align="center">
-  <img src="docs/images/display/read.png" alt="BambuTagger-Touch device with 5-inch touch display" width="420"><br>
-  <sub>BambuTagger-Touch on the Guition JC8048W550 (800×480 touch display + RC522 reader)</sub>
-</p>
+![BambuTagger-Touch device with 5-inch touch display](docs/images/display/read.png)
+*BambuTagger-Touch on the Guition JC8048W550 (800×480 touch display + RC522 reader)*
 
 ### Bill of Materials
 
 | Component | Notes | Buy |
-|-----------|-------|-----|
+| ----------- | ------- | ----- |
 | **Guition JC8048W550** | ESP32-S3-N16R8, 5" 800×480 ST7262 RGB + GT911 touch | https://de.aliexpress.com/item/1005006715794302.html |
 | **RC522** RFID module | SPI interface | https://de.aliexpress.com/item/1005006907801802.html |
-| 2x JST 1.25-4p cables | 4pin, 20cm |   |
-
+| 2x JST 1.25-4p cables | 4pin, 20cm | |
 
 ### Pin Assignments
 
-**Display (parallel RGB565 via ST7262)**
+#### Display (parallel RGB565 via ST7262)
 
 | Signal | GPIO | Signal | GPIO | Signal | GPIO | Signal | GPIO |
-|--------|------|--------|------|--------|------|--------|------|
+| -------- | ------ | -------- | ------ | -------- | ------ | -------- | ------ |
 | R0 | 8 | G0 | 5 | B0 | 45 | HSYNC | 39 |
 | R1 | 3 | G1 | 6 | B1 | 48 | VSYNC | 41 |
 | R2 | 46 | G2 | 7 | B2 | 47 | DE | 40 |
@@ -114,19 +112,19 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | R4 | 1 | G4 | 16 | B4 | 14 | Backlight | 2 |
 | | | G5 | 4 | | | | |
 
-**Touch (GT911 via I2C)**
+#### Touch (GT911 via I2C)
 
 | Signal | GPIO |
-|--------|------|
+| -------- | ------ |
 | SDA | 19 |
 | SCL | 20 |
 | RST | 38 |
 | INT | 18 (unused in code; shared with RC522 CS) |
 
-**RC522 (SPI on HSPI bus)**
+#### RC522 (SPI on HSPI bus)
 
 | Signal | GPIO |
-|--------|------|
+| -------- | ------ |
 | CS / SDA | 18 |
 | RST | 17 |
 | SCK | 12 |
@@ -142,17 +140,18 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 ### Required Libraries (Arduino Library Manager)
 
 | Library | Version |
-|---------|---------|
+| --------- | --------- |
 | `LovyanGFX` | ≥ 1.x |
 | `makerspaceleiden/rfid` (MFRC522) | latest |
 | `ArduinoJson` | ≥ 7.x |
+| `NimBLE-Arduino` (h2zero) | 1.4.x (in `platformio.ini` `lib_deps`) — Bluetooth LE for the Clabel CT221B |
 | `miniz` | Built into ESP32 Arduino core |
 | `mbedTLS` | Built into ESP32 Arduino core |
 
 ### Board Settings
 
 | Setting | Value |
-|---------|-------|
+| --------- | ------- |
 | Board | **ESP32S3 Dev Module** |
 | Partition Scheme | **Custom** (`partitions.csv`) |
 | Flash Size | **16 MB** (OPI) |
@@ -166,7 +165,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 #### Custom partition table
 
 | Partition | Offset | Size | Notes |
-|-----------|--------|------|-------|
+| ----------- | -------- | ------ | ------- |
 | nvs | `0x9000` | 20 KB | WiFi creds, GitHub token |
 | otadata | `0xE000` | 8 KB | OTA slot bookkeeping |
 | **app0** | `0x10000` | **2 MB** | OTA slot 0 (firmware + embedded gzip web UI) |
@@ -259,28 +258,48 @@ Display screenshots show the 800×480 on-device UI layout (demo data); the firmw
 ### Screen sections
 
 #### Read Tag (start page)
+
 Place any tag near the RC522. The sketch automatically detects the card type: MIFARE Classic (Bambu Lab), MIFARE Ultralight (TigerTag / OpenSpool / OpenTag3D / SpoolEase). For Bambu tags it derives MIFARE keys via HKDF-SHA256 and reads all 16 sectors. For NTAG tags it parses NDEF records and displays filament type, colour, brand, and weight.
 
 #### Clone Tag
-Reads the source tag (Bambu MIFARE Classic or NTAG TigerTag/OpenSpool), then prompts for the destination card. For MIFARE Classic: writes every block with automatic magic-card detection (Gen1A → Gen4 → Gen3 → Gen2 → normal auth). For NTAG: copies pages directly to the target card.
+
+Reads the source tag (Bambu MIFARE Classic or NTAG TigerTag/OpenSpool/OpenTag3D/SpoolEase/raw NTAG), then prompts for **1 or 2 target cards**. For MIFARE Classic: writes every block with automatic magic-card detection (Gen1A → Gen4 → Gen3 → Gen2 → normal auth). For NTAG: copies the pages directly to the target card. With two targets the Touch asks to remove tag 1 and place tag 2; TigerTag twin clones get the tag index/count nibble, other NTAG payloads are copied unchanged. After a successful clone the label prompt follows.
 
 #### Write Tag
+
 Shows a selection menu with four options:
-- **Write Bambu Tag** – browse the FAT file browser, select a `.bin` dump, and write to a MIFARE Classic card with automatic magic-card detection
-- **Create TigerTag** – interactive picker: select material (117 supported), colour (12 presets), and nozzle temperature (8 ranges); writes the TigerTag binary format to an NTAG card
-- **Create OpenSpool** – same interactive picker, writes the OpenSpool NDEF JSON format to an NTAG card
-- **Create OpenTag3D** – same interactive picker, writes the [OpenTag3D](https://opentag3d.info) NDEF memory-map format to an NTAG card
+
+- **Write Bambu Tag** — browse the FAT file browser, select a `.bin` dump, choose **1 Tag** or **2 Tags**, and write to MIFARE Classic card(s) with automatic magic-card detection. For two cards the Touch asks to remove tag 1 before placing tag 2; partial/failed writes report whether tag 1 was already written. Web-triggered writes (`/api/writetag`) show the same prompt on the Touch.
+- **Create TigerTag** — interactive picker: select material (117 supported), colour (12 presets), and nozzle temperature (8 ranges); after the picker choose **1 Tag** or **2 Tags (Twin)**. Single tags get index/count `0x11`; twin tags share the same data and are written with `0x12` (tag 1 of 2) and `0x22` (tag 2 of 2) in the tag index/count nibble.
+- **Create OpenSpool** — same interactive picker plus the **1 Tag / 2 Tags** prompt; writes the OpenSpool NDEF JSON format to one or two NTAG cards (the NDEF payload is written unchanged to both).
+- **Create OpenTag3D** — same interactive picker plus the **1 Tag / 2 Tags** prompt; writes the [OpenTag3D](https://opentag3d.info) NDEF memory-map format to one or two NTAG cards.
+
+When two NTAG tags are selected, the Touch writes tag 1, then asks to remove tag 1 and place tag 2 before completing the second write.
+
+#### Label printer (Clabel CT221B)
+
+After every successful write (TigerTag, OpenSpool, OpenTag3D, Write Bambu Tag or Clone Tag) the Touch asks **“Print label on the Clabel printer?”** with **Print Label** and **No** buttons. On **Print Label** it renders a 40×30 mm (320×240 dots at 203 dpi) label locally and prints it as TSPL over Bluetooth LE to a Clabel CT221B:
+
+- brand, material/product title and subtype
+- colour swatch plus hex value
+- nozzle temperature range (or `n/a` when unknown), weight and diameter
+- footer with the source and tag UID (e.g. `TigerTag A1B2C3D4`)
+
+The first print finds the printer by its BLE name/service (`CT221B`, `Clabel`, vendor transparent-UART service) and remembers its address in NVS. If no printer is found or the print fails, the Touch shows the reason (`Printer not found`, `Send failed`, `No paper`, `Cover open`, `Printer error`) and returns to Read. No printer configuration is required on the Touch.
 
 #### Library
+
 The **Library** tab opens a chooser for the two tag libraries:
 
 - **GitHub Library** – browse the [Bambu Lab RFID Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) directly on-device. Requires WiFi. Navigate with `< BACK`; a breadcrumb path is shown below the title bar. Files are saved to FAT mirroring the repository structure.
 - **BambuMan Library** – browse the [bambuman.ee](https://bambuman.ee/tags) community tag database in a 4-level hierarchy (Material → Type → Color → UID). A breadcrumb (e.g. `PLA > PLA Basic > Black`) is shown below the title bar. Two sync options: **Sync Catalog** (quick, catalog only via Range request) or **Full Download** (compact compressed offline pack with all ~11k tags, about 7.3 MB, extracted on demand into `/BM/cache`).
 
 #### Tag Tool
+
 Manage Gen4 (GTU/GDM) and Gen2 (CUID/FUID) magic card backdoors – seal, unlock, repair, or lock block 0. Displays current card mode details below the title bar.
 
 #### System
+
 Shows system status: WiFi mode, SSID, IP, free heap, FAT usage, and user tag dump count. Includes an **OTA Update** button (checks GitHub releases for a newer firmware version and flashes it over-the-air with progress) and a **Delete All Tags** button to remove all user dumps and empty directories.
 
 ---
@@ -290,7 +309,7 @@ Shows system status: WiFi mode, SSID, IP, free heap, FAT usage, and user tag dum
 Open `http://BambuTagger-Touch.local` or the IP address shown on the display. The embedded web UI is a German React/Vite single-page app served as gzip assets from flash, with a live status rail on the right. Add `?demo=1` to the URL to open the browser demo without a device; in hotspot mode (AP fallback) the UI is reachable at `http://192.168.4.1`. The browser demo can also connect to a real Touch on the same network via **Gerät verbinden**.
 
 | Page | Description |
-|------|-------------|
+| ------ | ------------- |
 | **Übersicht** | Live status rail, device status, storage tiles, last read RFID tag, quick links |
 | **Lokale Bibliothek** | Navigate the FAT directory tree, upload/delete `.bin` files, delete all user dumps, write tags, inspect the FAT storage breakdown and remove the Full Download pack |
 | **GitHub-Bibliothek** | Browse the Bambu-Lab-RFID-Library, download dump files to FAT |
@@ -306,7 +325,7 @@ The old **Local Library / GitHub Library / BambuMan Library / System / OTA Updat
 ## REST API
 
 | Method | Path | Description |
-|--------|------|-------------|
+| -------- | ------ | ------------- |
 | `GET` | `/api/meta` | Device metadata (`name`, `version`, `build`, `chip`, `mac`, `uptimeSec`, heap/PSRAM, flash, `webBuild`) |
 | `GET` | `/api/status` | Live status: `meta`, `network` (WiFi mode, SSID, IP, RSSI, hostname, AP info), `storage` (FAT usage, user `dumpCount`, `selectedDump`, `fullDownloadInstalled`, `fullDownloadTags`, `breakdown` for full download/catalog/tigerTag/dumps), `appState`, `lastTag`, `githubTokenSet`, `wifiPassSet` |
 | `GET` | `/api/config` | Saved WiFi config (`ssid`, `passSet`, `hostname`, `apSsid`, `apIp`) and `github.tokenSet` (never returns secrets) |
@@ -317,7 +336,7 @@ The old **Local Library / GitHub Library / BambuMan Library / System / OTA Updat
 | `GET` | `/api/files?dir=<path>` | FAT directory listing (internal `/BM` and `/tigertag` folders are hidden) |
 | `POST` | `/api/delete` | `{"name":"…"}` — delete a FAT file or empty directory |
 | `POST` | `/api/deleteall` | Delete all user dump files and empty directories (internal `/BM` and `/tigertag` data is preserved) |
-| `POST` | `/api/writetag` | `{"path":"…"}` — load dump and start the tag write; poll `/api/status` `appState` until it leaves `DUMP_WRITE` |
+| `POST` | `/api/writetag` | `{"path":"…"}` — load dump and start the tag write (the Touch shows the 1/2-tag prompt, then the card write and label prompt); poll `/api/status` `appState` until it leaves `DUMP_WRITE` |
 | `POST` | `/api/upload` | `multipart/form-data` (field `file`) — upload a `.bin` |
 | `GET` | `/api/token` | `{"tokenSet":true\|false}` — token state only (the token is never returned) |
 | `POST` | `/api/token` | `{"token":"…"}` — save or clear the GitHub API token in NVS |
@@ -338,7 +357,7 @@ All `/api/*` responses include CORS headers. Unknown `/api/*` paths return a JSO
 
 ## FAT Directory Structure
 
-```
+```text
 /
   BM/                        (hidden internal BambuMan library folder)
     catalog.json             - bambuman.ee catalog index
@@ -369,7 +388,7 @@ Internal folders `/BM` and `/tigertag` are hidden from the display and web file 
 
 The React/Vite web UI lives in `web/`. Its production build is gzip-compressed and embedded into the firmware as `src/web_assets.cpp` / `src/web_assets.h` by `scripts/embed_web.py`:
 
-```
+```shell
 cd web
 npm ci
 npm run build
@@ -383,7 +402,7 @@ The generated `src/web_assets.*` files are committed, so rebuilding the web UI i
 
 Requires PlatformIO (pinned to `espressif32@6.8.0`, Arduino core 2.x), Node.js 20+ and Python 3.11+ for the web build:
 
-```
+```shell
 pio run -e JC8048W550
 pio run -e JC8048W550 -t upload
 pio run -e JC8048W550 -t monitor
@@ -391,7 +410,7 @@ pio run -e JC8048W550 -t monitor
 
 ### Arduino IDE
 
-PlatformIO is the supported build path because the embedded web UI is compiled from `src/web_assets.cpp`. For an Arduino IDE build, use the **ESP32 board package 2.0.x** (matching `espressif32@6.8.0`), install `LovyanGFX`, `makerspaceleiden/rfid` and `ArduinoJson` 7.x, copy the contents of `src/` into a sketch folder named `BambuTagger_Touch`, rename `main.cpp` to `BambuTagger_Touch.ino`, select **ESP32S3 Dev Module** with 16 MB flash (OPI) and OPI PSRAM, and copy the partition scheme from `partitions.csv`.
+PlatformIO is the supported build path because the embedded web UI is compiled from `src/web_assets.cpp`. For an Arduino IDE build, use the **ESP32 board package 2.0.x** (matching `espressif32@6.8.0`), install `LovyanGFX`, `makerspaceleiden/rfid`, `ArduinoJson` 7.x and `NimBLE-Arduino` 1.4.x, copy the contents of `src/` into a sketch folder named `BambuTagger_Touch`, rename `main.cpp` to `BambuTagger_Touch.ino`, select **ESP32S3 Dev Module** with 16 MB flash (OPI) and OPI PSRAM, and copy the partition scheme from `partitions.csv`.
 
 ### GitHub Actions
 
@@ -413,17 +432,18 @@ Push a `v*` tag (or run **Build & Release** manually from the Actions tab) to tr
 ## Project Structure
 
 | File / Directory | Purpose |
-|------------------|---------|
+| ------------------ | --------- |
 | `platformio.ini` | PlatformIO build configuration (pinned `espressif32@6.8.0`, board, flash, PSRAM, libs) |
-| `src/main.cpp`   | Main sketch — shared infrastructure, web server/API + `setup()` / `loop()` |
-| `src/config.h`   | User-editable compile-time defaults (SSID, PINs, colours, version) |
-| `src/ui/`        | Screen function implementations (`screen_readtag.h`, `screen_*.h`) |
+| `src/main.cpp` | Main sketch — shared infrastructure, web server/API + `setup()` / `loop()` |
+| `src/label_printer.cpp` / `.h` | Local 40×30 mm label renderer + Clabel CT221B TSPL-over-BLE printer |
+| `src/config.h` | User-editable compile-time defaults (SSID, PINs, colours, version) |
+| `src/ui/` | Screen function implementations (`screen_readtag.h`, `screen_labelprint.h`, `screen_*.h`) |
 | `src/web_assets.cpp` / `.h` | Embedded gzip web UI assets + `WEB_BUILD_ID` (generated by `scripts/embed_web.py`) |
-| `web/`           | React + Vite + TypeScript web UI source (German UI, demo mode, live status rail) |
+| `web/` | React + Vite + TypeScript web UI source (German UI, demo mode, live status rail) |
 | `scripts/embed_web.py` | Builds `src/web_assets.*` from `web/dist` |
 | `partitions.csv` | Custom 16 MB partition table (two 2 MB OTA slots + ~12 MB FFAT) |
 | `.github/workflows/release.yml` | CI: builds web UI + firmware and publishes tagged releases |
-| `.gitignore`     | Ignores `.pio/`, `build/`, `web/node_modules/`, IDE files |
+| `.gitignore` | Ignores `.pio/`, `build/`, `web/node_modules/`, IDE files |
 
 ---
 
