@@ -1270,7 +1270,7 @@ static void buildOpenSpool(const char* type, const char* brand,
     "\"weight\":%d,\"min_temp\":%d,\"max_temp\":%d}",
     brand, type, hex, diamMm, weightG, tMin, tMax);
 
-  memset(ntagWriteBuf, 0, 200);
+  memset(ntagWriteBuf, 0, sizeof(ntagWriteBuf));
   int base = TT_USER_BYTE_START;
   // Page 3: Capability Container
   ntagWriteBuf[12] = 0xE1;  // NDEF magic
@@ -1280,6 +1280,11 @@ static void buildOpenSpool(const char* type, const char* brand,
 
   // Page 4+: TLV
   int jsonLen = strlen(json);
+  if (base + 24 + jsonLen + 1 > (int)sizeof(ntagWriteBuf)) {
+    // Never overflow the NTAG page buffer with an overlong JSON payload.
+    ntagWritePages = 0;
+    return;
+  }
   int ndefLen = 1 + 1 + 1 + 19 + jsonLen;
   ntagWriteBuf[base + 0] = 0x03;
   if (ndefLen < 255) {
@@ -1287,7 +1292,8 @@ static void buildOpenSpool(const char* type, const char* brand,
     ntagWriteBuf[base + 2] = 0xD2;
     ntagWriteBuf[base + 3] = 19;
     ntagWriteBuf[base + 4] = (uint8_t)jsonLen;
-    memcpy(ntagWriteBuf + base + 5, "application/json", 19);
+    static const char kJsonMime[19] = "application/json";
+    memcpy(ntagWriteBuf + base + 5, kJsonMime, 19);
     memcpy(ntagWriteBuf + base + 24, json, jsonLen);
     // TLV terminator
     int end = base + 2 + ndefLen;
@@ -1301,7 +1307,7 @@ static void buildOpenTag3D(const char* matType, const char* brand,
                             uint8_t r, uint8_t g, uint8_t b,
                             uint16_t weightG, float diamMm,
                             uint16_t tMin, uint16_t tMax) {
-  memset(ntagWriteBuf, 0, 200);
+  memset(ntagWriteBuf, 0, sizeof(ntagWriteBuf));
   // Page 3: Capability Container
   ntagWriteBuf[12] = 0xE1; ntagWriteBuf[13] = 0x10;
   ntagWriteBuf[14] = 0x06; ntagWriteBuf[15] = 0x00;
@@ -3559,7 +3565,20 @@ void drawProgressBar(int pct, const char* phase, const char* label) {
 
 
 
-// Sector-progress callback — called by rfidWriteDump() after each sector
+// Give the user a short, visible confirmation after the tag is detected and
+// before any write starts (all write flows share this 2-second pause).
+static void writeWaitAfterDetect() {
+  for (int remain = 2; remain > 0; --remain) {
+    char lab[32];
+    snprintf(lab, sizeof(lab), "Tag detected - wait %d s", remain);
+    drawProgressBar(0, "Write Tag", lab);
+    unsigned long t0 = millis();
+    while (millis() - t0 < 1000) {
+      httpServer.handleClient();
+      delay(10);
+    }
+  }
+}
 
 // Internal OTA flash — used by both OLED flow and web API
 // Returns empty string on success, error message on failure

@@ -12,6 +12,12 @@
 #include <cstring>
 #include <string>
 
+#if defined(DEBUG_SERIAL) && DEBUG_SERIAL
+#define LBL_LOG(fmt, ...) Serial.printf("[LBL] " fmt "\n", ##__VA_ARGS__)
+#else
+#define LBL_LOG(fmt, ...) do {} while (0)
+#endif
+
 // ---------------------------------------------------------------------------
 // Label data captured when the TigerTag payload is created
 // ---------------------------------------------------------------------------
@@ -309,6 +315,9 @@ class ClabelScanCallbacks : public NimBLEAdvertisedDeviceCallbacks {
     if (v == 0) return;
     addr = v;
     type = a.getType();
+    LBL_LOG("scan match name='%s' addr=%s type=%u rssi=%d",
+            dev->getName().c_str(), a.toString().c_str(), (unsigned)type,
+            (int)dev->getRSSI());
     found = true;
   }
 };
@@ -317,22 +326,40 @@ class ClabelScanCallbacks : public NimBLEAdvertisedDeviceCallbacks {
 // when no printer was found.
 static uint64_t scanForClabel(uint8_t& typeOut) {
   NimBLEScan* scan = NimBLEDevice::getScan();
-  ClabelScanCallbacks cb;
+  // Static callback object: NimBLE may still deliver a queued advertisement
+  // right after stop(); a stack-local callback could be dangling.
+  static ClabelScanCallbacks cb;
+  cb.found = false;
+  cb.addr = 0;
+  cb.type = 0;
   scan->setAdvertisedDeviceCallbacks(&cb, false);
   scan->setActiveScan(true);
   scan->setInterval(100);
   scan->setWindow(80);
-  bool started = scan->start(3000, nullptr, false);
+  // NimBLE-Arduino 1.4.x start() takes the duration in SECONDS.
+  bool started = scan->start(3, nullptr, false);
   unsigned long t0 = millis();
   while (started && !cb.found && millis() - t0 < 4000) {
     delay(20);
   }
   scan->stop();
-  delay(20);
+  unsigned long ts = millis();
+  while (scan->isScanning() && millis() - ts < 500) delay(10);
+  delay(30);
   scan->setAdvertisedDeviceCallbacks(nullptr, false);
   scan->clearResults();
   typeOut = cb.type;
   return cb.found ? cb.addr : 0;
+}
+
+static bool connectClabelWithRetry(NimBLEClient* client, const NimBLEAddress &addr) {
+  if (!client) return false;
+  for (int attempt = 0; attempt < 4; attempt++) {
+    if (client->connect(addr)) return true;
+    LBL_LOG("connect attempt %d failed err=%d", attempt + 1, (int)client->getLastError());
+    delay(250 + attempt * 250);
+  }
+  return false;
 }
 
 // Renders and sends the label. Returns true on success.
@@ -373,8 +400,11 @@ bool labelPrintClabel(char* err, size_t errCap, unsigned long* elapsedMs) {
   bool ok = false;
   std::string failReason;
   NimBLEClient* client = nullptr;
+  // Static scan callback state lives in scanForClabel; nothing else here.
 
+  LBL_LOG("print start: heap=%u info=%s/%s", (unsigned)ESP.getFreeHeap(), info.brand, info.title);
   NimBLEDevice::init("BambuTagger-Touch");
+  LBL_LOG("BLE init ok: heap=%u", (unsigned)ESP.getFreeHeap());
   NimBLEDevice::setPower(ESP_PWR_LVL_P3);
 
   uint64_t savedAddr = 0;
@@ -388,7 +418,7 @@ bool labelPrintClabel(char* err, size_t errCap, unsigned long* elapsedMs) {
     if (addr == 0) return false;
     if (!client) client = NimBLEDevice::createClient();
     client->setConnectTimeout(6);
-    if (!client->connect(NimBLEAddress(addr, type))) return false;
+    if (!connectClabelWithRetry(client, NimBLEAddress(addr, type))) return false;
     NimBLERemoteService* svc = client->getService(NimBLEUUID(CLABEL_SERVICE));
     if (!svc) { client->disconnect(); return false; }
     NimBLERemoteCharacteristic* w = svc->getCharacteristic(NimBLEUUID(CLABEL_WRITE));
@@ -409,11 +439,13 @@ bool labelPrintClabel(char* err, size_t errCap, unsigned long* elapsedMs) {
   if (!connected) {
     uint8_t foundType = 0;
     uint64_t found = scanForClabel(foundType);
+    LBL_LOG("BLE scan found=%d", found ? 1 : 0);
     if (found != 0) {
       connected = tryConnect(found, foundType);
       if (connected) saveAddr(found, foundType);
     }
   }
+  LBL_LOG("connected=%d heap=%u", connected ? 1 : 0, (unsigned)ESP.getFreeHeap());
 
   if (!connected) {
     failReason = "Printer not found";
@@ -425,6 +457,8 @@ bool labelPrintClabel(char* err, size_t errCap, unsigned long* elapsedMs) {
     if (notifyChr != nullptr) {
       hasNotify = notifyChr->subscribe(true, labelNotifyCb);
     }
+    LBL_LOG("sending %u bytes notify=%d heap=%u", (unsigned)total,
+            hasNotify ? 1 : 0, (unsigned)ESP.getFreeHeap());
 
     // Pace 20-byte writes like the vendor app.
     bool useRsp = wr->canWrite() && !wr->canWriteNoResponse();
@@ -440,7 +474,6 @@ bool labelPrintClabel(char* err, size_t errCap, unsigned long* elapsedMs) {
       }
       size_t n = total - sent;
       if (n > 20) n = 20;
-      if (sent + n >= total) g_labelSentAll = true;
       bool wrote = wr->writeValue(job + sent, n, useRsp);
       if (!wrote) {
         if (++retries > 400) { sendOk = false; failReason = "Send failed"; break; }
@@ -450,6 +483,7 @@ bool labelPrintClabel(char* err, size_t errCap, unsigned long* elapsedMs) {
       }
       retries = 0;
       sent += n;
+      if (sent >= total) g_labelSentAll = true;
       delay(15);
       if (!client->isConnected() && sent < total) {
         sendOk = false;
@@ -458,6 +492,9 @@ bool labelPrintClabel(char* err, size_t errCap, unsigned long* elapsedMs) {
       }
     }
 
+    LBL_LOG("send done ok=%d sent=%u/%u took=%lums heap=%u",
+            sendOk ? 1 : 0, (unsigned)sent, (unsigned)total,
+            millis() - sendStart, (unsigned)ESP.getFreeHeap());
     if (sendOk) {
       g_labelSentAll = true;
       unsigned long waitStart = millis();
@@ -469,6 +506,9 @@ bool labelPrintClabel(char* err, size_t errCap, unsigned long* elapsedMs) {
         if (!client->isConnected()) break;  // printer may drop the link when done
         delay(20);
       }
+      LBL_LOG("wait done res=%d took=%lums connected=%d heap=%u", res,
+              millis() - waitStart, client->isConnected() ? 1 : 0,
+              (unsigned)ESP.getFreeHeap());
       if (res == LB_PRINTED) {
         ok = true;
       } else if (res == LB_NO_PAPER) {
@@ -484,18 +524,34 @@ bool labelPrintClabel(char* err, size_t errCap, unsigned long* elapsedMs) {
     }
   }
 
-  // No notify unsubscribe here: the CT221B does not always answer the CCCD
-  // write, and NimBLE waits forever for its response. Disconnect instead and
-  // wait for it to complete before stopping the stack (deinit waits for the
-  // link to drop, which can take the supervision timeout).
-  if (client && client->isConnected()) client->disconnect();
-  unsigned long dt0 = millis();
-  while (client && client->isConnected() && millis() - dt0 < 2500) {
-    delay(20);
+  // Remove our client from NimBLE's list before deinit(true). NimBLE-Arduino
+  // 1.4.3's deinit(true) corrupts its iterator when deleteClient() erases an
+  // entry from m_cList, which crashed/rebooted the Touch right after printing.
+  if (client) {
+    if (client->isConnected()) client->disconnect();
+    unsigned long dt0 = millis();
+    while (client->isConnected() && millis() - dt0 < 2500) {
+      delay(20);
+    }
+    bool stillConnected = client->isConnected();
+    delay(50);
+    if (!stillConnected) {
+      NimBLEDevice::deleteClient(client);
+      client = nullptr;
+    } else {
+      LBL_LOG("BLE still connected - keeping client for a later cleanup");
+    }
   }
-  bool stillConnected = client && client->isConnected();
-  delay(50);
-  if (!stillConnected) NimBLEDevice::deinit(true);
+  // Only deinit with an empty client list (see note above).
+  LBL_LOG("cleanup: list=%u heap=%u",
+          (unsigned)NimBLEDevice::getClientListSize(), (unsigned)ESP.getFreeHeap());
+  if (NimBLEDevice::getClientListSize() == 0) {
+    NimBLEDevice::deinit(true);
+    LBL_LOG("BLE deinit ok: heap=%u", (unsigned)ESP.getFreeHeap());
+  } else {
+    LBL_LOG("BLE deinit skipped (%u client(s) still registered)",
+            (unsigned)NimBLEDevice::getClientListSize());
+  }
   free(job);
 
   if (!ok) setErr(failReason.empty() ? "Print failed" : failReason.c_str());

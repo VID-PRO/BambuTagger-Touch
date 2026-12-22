@@ -39,6 +39,13 @@ void enterWifiInfo() {
   bool sta = (WiFi.status() == WL_CONNECTED);
   int dumpCount = 0;
   countDumpFiles("/", dumpCount);
+  bool fullInstalled = false;
+  int fullTags = 0;
+  uint32_t fullBytes = 0, catalogBytes = 0;
+  bmGetStorageDetails(fullInstalled, fullTags, fullBytes, catalogBytes);
+  // "Tag dumps" counts every available dump: local FAT dumps plus the
+  // offline Full Download catalogue when installed.
+  int totalDumps = dumpCount + (fullInstalled ? fullTags : 0);
 
   // ── Network card (left) ──
   uiDrawCard(12, UI_BODY_Y, 388, 164, 10);
@@ -66,7 +73,7 @@ void enterWifiInfo() {
   snprintf(vbuf, sizeof(vbuf), "%u / %u kB",
            (unsigned)(FFat.usedBytes() / 1024), (unsigned)(FFat.totalBytes() / 1024));
   sysInfoRow(428, y, 344, "FAT", vbuf); y += 25;
-  snprintf(vbuf, sizeof(vbuf), "%d", dumpCount);
+  snprintf(vbuf, sizeof(vbuf), "%d", totalDumps);
   sysInfoRow(428, y, 344, "Tag dumps", vbuf); y += 25;
   snprintf(vbuf, sizeof(vbuf), "v" FIRMWARE_VERSION);
   sysInfoRow(428, y, 344, "Firmware", vbuf);

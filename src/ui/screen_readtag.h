@@ -104,9 +104,7 @@ void drawTagInfo(const TagInfo* t, int) {
   lcd.setTextColor(COL_DIM, COL_BAR);
   lcd.drawString("Tap header for Read", 641, UI_BODY_Y + 282);
 
-  char st[48];
-  snprintf(st, sizeof(st), "Tag read · %s %s", t->filamentType, t->detailedType);
-  uiSetStatus(st, COL_ACC);
+  uiSetStatus("Tag read", COL_ACC);
   drawFooter(); lcdUpdate();
 }
 

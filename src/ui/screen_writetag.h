@@ -136,13 +136,17 @@ void apiWriteTag() {
 }
 void drawWriteScreen(const char* phase, int sectDone, int sectTotal) {
   int pct = (sectTotal > 0) ? (sectDone * 100 / sectTotal) : 0;
-  char info[24];
-  snprintf(info, sizeof(info), "%d / %d sec", sectDone, sectTotal);
+  char info[32];
+  snprintf(info, sizeof(info), "Sector %d / %d", sectDone, sectTotal);
   drawProgressBar(pct, "Write Tag", info);
 }
 static void writeProgressCbFn(int done, int total) {
-  if (displayIsPaused()) return;  // keep display quiet during card write
+  // rfidWriteDump() holds a DisplayPauseGuard for the card write; temporarily
+  // release it so every written sector is visible on the display.
+  bool wasPaused = displayIsPaused();
+  if (wasPaused) displayResume();
   drawWriteScreen(g_webWrite ? "Web: writing..." : "writing...", done, total);
+  if (wasPaused) displayPause();
 }
 static String fatLastSeg(const char* fp) {
   String s(fp);
@@ -802,6 +806,7 @@ static bool writeCreatedTag(const char* successMsg, int tagCount = 1, bool offer
       httpServer.handleClient();
       if (touchPoll()) { enterReadTag(); return false; }
       if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
+        writeWaitAfterDetect();
         written = rfidWriteNTAGPages(ntagWriteBuf, ntagWritePages);
         rfid.PICC_HaltA(); rfid.PCD_StopCrypto1();
         break;
@@ -881,7 +886,7 @@ static void processCreateOpenTag3D() {
 static CatalogProduct catalogProducts[24];
 static int catalogProductCount = 0;
 static char catalogBrand[32] = "";
-static char catalogType[40] = "";
+static char catalogType[48] = "";
 static char catalogColor[32] = "";
 
 static bool catalogJsonEscape(const char* in, char* out, size_t outCap) {
@@ -1228,6 +1233,75 @@ static int catalogSearchProducts(const char* brand, const char* type, const char
   return catalogProductCount;
 }
 
+// Show selectable Type (material + optional subtype) and Color lists for the
+// TigerTag+ catalogue search instead of requiring free-text keyboard entry.
+static bool catalogPickType() {
+  // 1) Material / filament type (official TigerTag material table)
+  pickItemCount = 0;
+  pickItems[pickItemCount++] = { 0, "Any", "", "" };
+  for (int i = 0; i < ttMaterialsCount && pickItemCount < 256; i++) {
+    if (ttMaterials[i].id == 65535) continue;
+    if (strcmp(ttMaterials[i].label, "None") == 0) continue;
+    pickItems[pickItemCount++] = { ttMaterials[i].id, ttMaterials[i].label,
+                                   ttMaterials[i].matType, ttMaterials[i].filledType };
+  }
+  pickSearchHint = "Search types...";
+  pickListNoun = "types";
+  kbEditTitle = "Search Types";
+  int matSel = pickCreateFromItems("Select Type");
+  if (matSel == -2) return false;   // nav/header handled
+  if (matSel < 0) return true;      // timeout: keep previous filter
+  char mat[40] = "";
+  if (pickItems[matSel].id != 0)
+    strlcpy(mat, pickItems[matSel].label, sizeof(mat));
+
+  // 2) Optional subtype / aspect (Silk, Basic, CF, Matte, ...)
+  pickItemCount = 0;
+  pickItems[pickItemCount++] = { 0, "Any", "", "" };
+  for (int i = 0; i < ttAspectsCount && pickItemCount < 256; i++) {
+    if (ttAspects[i].id == 0 || ttAspects[i].id == 255) continue;
+    if (strcmp(ttAspects[i].label, "-") == 0 || strcmp(ttAspects[i].label, "None") == 0) continue;
+    pickItems[pickItemCount++] = { ttAspects[i].id, ttAspects[i].label, "", "" };
+  }
+  pickSearchHint = "Search subtypes...";
+  pickListNoun = "subtypes";
+  kbEditTitle = "Search Subtypes";
+  int subSel = pickCreateFromItems("Select Subtype");
+  if (subSel == -2) return false;
+  char sub[40] = "";
+  if (subSel > 0) strlcpy(sub, pickItems[subSel].label, sizeof(sub));
+
+  if (mat[0] && sub[0])
+    snprintf(catalogType, sizeof(catalogType), "%s %s", mat, sub);
+  else if (mat[0])
+    strlcpy(catalogType, mat, sizeof(catalogType));
+  else if (sub[0])
+    strlcpy(catalogType, sub, sizeof(catalogType));
+  else
+    catalogType[0] = '\0';
+  return true;
+}
+
+static bool catalogPickColor() {
+  static const char* const colors[] = {
+    "Black", "White", "Grey", "Red", "Orange", "Yellow",
+    "Green", "Blue", "Purple", "Pink", "Brown", "Multi"
+  };
+  pickItemCount = 0;
+  pickItems[pickItemCount++] = { 0, "Any", "", "" };
+  for (size_t i = 0; i < sizeof(colors) / sizeof(colors[0]) && pickItemCount < 256; i++)
+    pickItems[pickItemCount++] = { (uint32_t)(i + 1), colors[i], "", "" };
+  pickSearchHint = "Search colors...";
+  pickListNoun = "colors";
+  kbEditTitle = "Search Colors";
+  int sel = pickCreateFromItems("Select Color");
+  if (sel == -2) return false;
+  if (sel < 0) return true;
+  if (pickItems[sel].id == 0) catalogColor[0] = '\0';
+  else strlcpy(catalogColor, pickItems[sel].label, sizeof(catalogColor));
+  return true;
+}
+
 static void catalogDrawForm() {
   g_navTab = 2;
   uiSetStatus("TigerTag+ Search", COL_ACC);
@@ -1236,7 +1310,7 @@ static void catalogDrawForm() {
   lcd.setFont(&fonts::FreeSans9pt7b);
   lcd.setTextDatum(MC_DATUM);
   lcd.setTextColor(COL_MUTED, COL_BG);
-  lcd.drawString("Filter by brand, type/subtype and color", LCD_WIDTH / 2, 96);
+  lcd.drawString("Tap to choose brand, type/subtype and color", LCD_WIDTH / 2, 96);
   static const char* names[3] = { "Brand", "Type/Subtype", "Color" };
   const char* vals[3] = { catalogBrand, catalogType, catalogColor };
   for (int i = 0; i < 3; i++) {
@@ -1289,8 +1363,8 @@ static void processCreateTigerTagCatalog() {
             int y = 118 + i * 62;
             if (ty >= y && ty <= y + 54) {
               if (i == 0) catalogEditField(catalogBrand, sizeof(catalogBrand), "Search Brand", "Brand e.g. Bambu Lab");
-              else if (i == 1) catalogEditField(catalogType, sizeof(catalogType), "Search Type/Subtype", "e.g. PLA Basic or Silk");
-              else catalogEditField(catalogColor, sizeof(catalogColor), "Search Color", "e.g. Red, Black, White");
+              else if (i == 1) { if (!catalogPickType()) return; }
+              else { if (!catalogPickColor()) return; }
               catalogDrawForm();
               lastActivity = millis();
               break;
@@ -1500,6 +1574,7 @@ void processDumpWrite() {
         DBGF("[DUMP]  Card detected UID: %02X %02X %02X %02X - starting write...\n",
              rfid.uid.uidByte[0], rfid.uid.uidByte[1],
              rfid.uid.uidByte[2], rfid.uid.uidByte[3]);
+        writeWaitAfterDetect();
         ledSet(255, 255, 0);  // yellow = writing
         drawWriteScreen(ti == 0 ? (g_webWrite ? "Web: writing..." : "writing...")
                                 : "tag 2: writing...", 0, NUM_SECTORS);

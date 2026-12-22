@@ -88,6 +88,7 @@ void processCloneTarget() {
         DBGF("[CLONE] Target card UID: %02X %02X %02X %02X - starting write...\n",
              rfid.uid.uidByte[0], rfid.uid.uidByte[1],
              rfid.uid.uidByte[2], rfid.uid.uidByte[3]);
+        writeWaitAfterDetect();
         ledSet(255, 255, 0);
         showStatus("Clone Tag\nWriting");
 
