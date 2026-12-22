@@ -768,105 +768,29 @@ static int pickCreateAspect(const char* title) {
   return pickCreateFromItems(title);
 }
 
-// Ask how many TigerTag NTAGs to write.
-// Returns 1 or 2; 0 on cancel/timeout/header tap; -1 when nav was handled.
-static int pickTigerTagCount() {
-  g_navTab = 2;
-  uiSetStatus("TigerTag write", COL_ACC);
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("How Many Tags?");
-  lcd.setFont(&fonts::FreeSans9pt7b);
-  lcd.setTextDatum(MC_DATUM);
-  lcd.setTextColor(COL_MUTED, COL_BG);
-  lcd.drawString("How many TigerTag NTAGs should be written?", LCD_WIDTH / 2, 100);
-  uiButton(100, 156, 280, 104, "1 Tag", UI_BTN_CARD);
-  uiButton(420, 156, 280, 104, "2 Tags (Twin)", UI_BTN_PRIMARY);
-  lcd.setFont(&fonts::FreeSans9pt7b);
-  lcd.setTextColor(COL_MUTED, COL_BG);
-  lcd.drawString("Two tags share the same data for both spool sides", LCD_WIDTH / 2, 300);
-  drawFooter(); lcdUpdate();
-
-  unsigned long t0 = millis();
-  while (millis() - t0 < 30000) {
-    httpServer.handleClient();
-    int tx, ty;
-    if (touchGet(&tx, &ty)) {
-      while (touchGet(&tx, &ty)) { delay(10); }
-      if (ty >= UI_NAV_Y) {
-        if (uiHandleNavTap(tx, ty)) return -1;
-        continue;
-      }
-      if (ty < UI_HEADER_H) return 0;
-      if (ty >= 156 && ty <= 260) {
-        if (tx >= 100 && tx <= 380) return 1;
-        if (tx >= 420 && tx <= 700) return 2;
-      }
-    }
-    delay(10);
-  }
-  return 0;
-}
-
-// Ask after writing whether to print the label on the Clabel printer.
-// Returns 1 yes, 0 no/timeout/header tap, -1 when nav was handled.
-static int askPrintLabel() {
-  g_navTab = 2;
-  uiSetStatus("Print label?", COL_ACC);
-  lcd.fillScreen(COL_BG);
-  drawStatusBar(); drawSubHeader("Print Label");
-  lcd.setFont(&fonts::FreeSansBold12pt7b);
-  lcd.setTextDatum(MC_DATUM);
-  lcd.setTextColor(COL_TEXT, COL_BG);
-  lcd.drawString("Print label on the Clabel printer?", LCD_WIDTH / 2, 112);
-  const ClabelInfo& li = labelGetInfo();
-  char sub[96];
-  snprintf(sub, sizeof(sub), "%.60s %.80s", li.brand, li.title);
-  lcd.setFont(&fonts::FreeSans9pt7b);
-  lcd.setTextColor(COL_MUTED, COL_BG);
-  lcd.drawString(sub, LCD_WIDTH / 2, 144);
-  uiButton(90, 186, 290, 88, "Print Label", UI_BTN_PRIMARY);
-  uiButton(420, 186, 290, 88, "No", UI_BTN_CARD);
-  drawFooter(); lcdUpdate();
-
-  unsigned long t0 = millis();
-  while (millis() - t0 < 25000) {
-    httpServer.handleClient();
-    int tx, ty;
-    if (touchGet(&tx, &ty)) {
-      while (touchGet(&tx, &ty)) { delay(10); }
-      if (ty >= UI_NAV_Y) {
-        if (uiHandleNavTap(tx, ty)) return -1;
-        continue;
-      }
-      if (ty < UI_HEADER_H) return 0;
-      if (ty >= 186 && ty <= 274) {
-        if (tx >= 90 && tx <= 380) return 1;
-        if (tx >= 420 && tx <= 710) return 0;
-      }
-    }
-    delay(10);
-  }
-  return 0;
-}
-
 // Writes the prepared NTAG payload to one or two tags. For TigerTag writes
-// (offerLabel) the label prompt follows a successful write.
-static bool writeCreatedTag(const char* successMsg, int tagCount = 1, bool offerLabel = false) {
+// (offerLabel) the label prompt follows a successful write. tigerIndex sets
+// the TigerTag tag index/count nibble; NDEF payloads (OpenSpool/OpenTag3D)
+// must not be modified.
+static bool writeCreatedTag(const char* successMsg, int tagCount = 1, bool offerLabel = false,
+                            bool tigerIndex = false) {
   if (tagCount < 1) tagCount = 1;
   if (tagCount > 2) tagCount = 2;
 
   for (int i = 0; i < tagCount; i++) {
-    // Tag index / count nibble at user offset +39 (page 0x0D byte 3):
-    // 0x11 single tag, 0x12 first of two, 0x22 second of two.
-    ntagWriteBuf[TT_USER_BYTE_START + 39] = (uint8_t)(((i + 1) << 4) | (tagCount & 0x0F));
+    if (tigerIndex) {
+      // Tag index / count nibble at user offset +39 (page 0x0D byte 3):
+      // 0x11 single tag, 0x12 first of two, 0x22 second of two.
+      ntagWriteBuf[TT_USER_BYTE_START + 39] = (uint8_t)(((i + 1) << 4) | (tagCount & 0x0F));
+    }
 
     char waitMsg[96];
     if (tagCount == 1)
       snprintf(waitMsg, sizeof(waitMsg), "Write Tag\nPlace NTAG card\non reader");
     else if (i == 0)
-      snprintf(waitMsg, sizeof(waitMsg), "TigerTag 1 of 2\nPlace tag 1\non reader");
+      snprintf(waitMsg, sizeof(waitMsg), "Write Tag 1 of 2\nPlace tag 1\non reader");
     else
-      snprintf(waitMsg, sizeof(waitMsg), "TigerTag 2 of 2\nTag 1 written!\nRemove tag 1\nPlace tag 2");
+      snprintf(waitMsg, sizeof(waitMsg), "Write Tag 2 of 2\nTag 1 written!\nRemove tag 1\nPlace tag 2");
 
     showStatus(waitMsg);
     ledSet(255, 200, 0);
@@ -903,36 +827,7 @@ static bool writeCreatedTag(const char* successMsg, int tagCount = 1, bool offer
   delay(1500);
 
   if (offerLabel) {
-    int pr = askPrintLabel();
-    if (pr < 0) return true;  // nav already handled
-    if (pr == 1) {
-      g_navTab = 2;
-      uiSetStatus("Printing label...", COL_AMBER);
-      lcd.fillScreen(COL_BG);
-      drawStatusBar(); drawSubHeader("Clabel Printer");
-      lcd.setFont(&fonts::FreeSansBold12pt7b);
-      lcd.setTextDatum(MC_DATUM);
-      lcd.setTextColor(COL_TEXT, COL_BG);
-      lcd.drawString("Printing label...", LCD_WIDTH / 2, 190);
-      lcd.setFont(&fonts::FreeSans9pt7b);
-      lcd.setTextColor(COL_MUTED, COL_BG);
-      lcd.drawString("Searching for the Clabel printer / sending data", LCD_WIDTH / 2, 228);
-      drawFooter(); lcdUpdate();
-
-      char err[48];
-      err[0] = '\0';
-      bool ok = labelPrintClabel(err, sizeof(err));
-      if (ok) {
-        showStatus("Clabel Printer\nLabel printed!");
-        ledFlash(0, 255, 0, 2);
-      } else {
-        char msg[96];
-        snprintf(msg, sizeof(msg), "Clabel Printer\nPrint failed!\n%s", err);
-        showStatus(msg);
-        ledFlash(255, 0, 0, 2);
-      }
-      delay(2800);
-    }
+    if (!offerLabelPrint()) return true;  // nav already handled
   }
   enterReadTag();
   return true;
@@ -948,7 +843,13 @@ static void processCreateOpenSpool() {
   uint16_t tMin = 200, tMax = 220;
   pickTemp(tMin, tMax);
   buildOpenSpool(matLabel, "Generic", r, g, b, 1000, 1.75f, tMin, tMax);
-  writeCreatedTag((String("Write Tag\nOpenSpool written!\n") + matLabel + "").c_str());
+  labelSetTigerLabel("Generic", matLabel, "", r, g, b, 1000, "g",
+                     1.75f, tMin, tMax, "OpenSpool");
+  int tagCount = pickWriteTagCount("OpenSpool");
+  if (tagCount < 0) return;
+  if (tagCount == 0) { enterReadTag(); return; }
+  writeCreatedTag((String("Write Tag\nOpenSpool written!\n") + matLabel + "").c_str(),
+                  tagCount, true, false);
 }
 
 static void processCreateOpenTag3D() {
@@ -961,7 +862,13 @@ static void processCreateOpenTag3D() {
   uint16_t tMin = 200, tMax = 220;
   pickTemp(tMin, tMax);
   buildOpenTag3D(matLabel, "Generic", r, g, b, 1000, 1.75f, tMin, tMax);
-  writeCreatedTag((String("Write Tag\nOpenTag3D written!\n") + matLabel + "").c_str());
+  labelSetTigerLabel("Generic", matLabel, "", r, g, b, 1000, "g",
+                     1.75f, tMin, tMax, "OpenTag3D");
+  int tagCount = pickWriteTagCount("OpenTag3D");
+  if (tagCount < 0) return;
+  if (tagCount == 0) { enterReadTag(); return; }
+  writeCreatedTag((String("Write Tag\nOpenTag3D written!\n") + matLabel + "").c_str(),
+                  tagCount, true, false);
 }
 
 // ---- Catalog search (official TigerTag+ product ids) ----
@@ -1113,7 +1020,7 @@ static void processCreateTigerTagCatalog() {
                        p.colorR, p.colorG, p.colorB,
                        p.measure, (unitLabel && unitLabel[0]) ? unitLabel : "g",
                        dia, p.data2, p.data3, footer);
-    int tagCount = pickTigerTagCount();
+    int tagCount = pickWriteTagCount("TigerTag+");
     if (tagCount < 0) return;
     if (tagCount == 0) { enterReadTag(); return; }
     char shortTitle[48];
@@ -1122,7 +1029,7 @@ static void processCreateTigerTagCatalog() {
     snprintf(doneMsg, sizeof(doneMsg),
              "Tag Tool\nTigerTag+ written!\n%s\nBrand: %s\nID: %lu",
              shortTitle, p.brand, (unsigned long)p.id);
-    writeCreatedTag(doneMsg, tagCount, true);
+    writeCreatedTag(doneMsg, tagCount, true, true);
     return;
   }
 }
@@ -1157,14 +1064,14 @@ static void processCreateTigerTagCustom() {
   bool subNone = (subId == 0 || strcmp(subLabel, "None") == 0);
   labelSetTigerLabel(brandLabel, matLabel, subNone ? "" : subLabel,
                      r, g, b, 1000, "g", 1.75f, tMin, tMax, "TigerTag Custom");
-  int tagCount = pickTigerTagCount();
+  int tagCount = pickWriteTagCount("TigerTag");
   if (tagCount < 0) return;
   if (tagCount == 0) { enterReadTag(); return; }
   char doneMsg[192];
   snprintf(doneMsg, sizeof(doneMsg),
            "Tag Tool\nTigerTag written!\n%s\nBrand: %s\nSub Type: %s",
            matLabel, brandLabel, subLabel);
-  writeCreatedTag(doneMsg, tagCount, true);
+  writeCreatedTag(doneMsg, tagCount, true, true);
 }
 
 static void processCreateTigerTag() {
@@ -1201,11 +1108,16 @@ static void processCreateTigerTag() {
 }
 
 void processDumpWrite() {
+  int tagCount = pickWriteTagCount("Write Bambu Tag");
+  if (tagCount < 0) { g_webWrite = false; return; }  // nav already handled
+  if (tagCount == 0) { g_webWrite = false; enterReadTag(); return; }
+
   DBGF("[DUMP]  processDumpWrite: file=%s  waiting for card (20 s)...\n",
        selectedDumpPath);
   // Show the dump's filament colour while waiting so the user can preview it
   TagInfo preview;
   flatToTag(dumpBuf, &preview);
+  labelSetFromTag(&preview);
   DBGF("[DUMP]  Preview: %s / %s  color=#%02X%02X%02X  wt=%.0fg\n",
        preview.filamentType, preview.detailedType,
        preview.colorR, preview.colorG, preview.colorB,
@@ -1214,70 +1126,117 @@ void processDumpWrite() {
 
   // Install sector-progress callback for both OLED-native and web-triggered flows
   g_writeSectorCb = writeProgressCbFn;
-  // Show initial waiting screen
-  drawWriteScreen(g_webWrite ? "Web: waiting..." : "waiting...", 0, NUM_SECTORS);
 
-  unsigned long deadline = millis() + 20000;
-  unsigned long lastDraw  = 0;
-  while (millis() < deadline) {
-    httpServer.handleClient();
-    if (touchPoll()) {
-      g_webWrite = false;
-      g_writeSectorCb = nullptr;
-      enterReadTag();
-      return;
+  for (int ti = 0; ti < tagCount; ti++) {
+    if (tagCount > 1 && ti == 1) {
+      showStatus("Write Tag 1 of 2\nTag 1 written!\nRemove tag 1\nPlace tag 2");
+      delay(1000);
+      drawWriteScreen("tag 2: waiting...", 0, NUM_SECTORS);
+    } else {
+      drawWriteScreen(g_webWrite ? "Web: waiting..." : "waiting...", 0, NUM_SECTORS);
     }
-    // Refresh countdown every 500 ms
-    if (millis() - lastDraw > 500) {
-      int secsLeft = (int)((deadline - millis()) / 1000);
-      char ph[24];
-      snprintf(ph, sizeof(ph), g_webWrite ? "Web: wait %ds..." : "wait %ds...", secsLeft);
-      drawWriteScreen(ph, 0, NUM_SECTORS);
-      lastDraw = millis();
-    }
-    if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
-      DBGF("[DUMP]  Card detected UID: %02X %02X %02X %02X â starting write...\n",
-           rfid.uid.uidByte[0], rfid.uid.uidByte[1],
-           rfid.uid.uidByte[2], rfid.uid.uidByte[3]);
-      ledSet(255, 255, 0);  // yellow = writing
-      drawWriteScreen(g_webWrite ? "Web: writing..." : "writing...", 0, NUM_SECTORS);
-      int sectOk = rfidWriteDump(dumpBuf, true);
-      DBGF("[DUMP]  Write result: %d/%d sectors OK\n", sectOk, NUM_SECTORS);
-      g_writeSectorCb = nullptr;
-      bool ok = (sectOk == NUM_SECTORS);
-      bool partial = (sectOk > 0 && sectOk < NUM_SECTORS);
-      if (ok) {
-        ledFlash(0, 255, 0, 3);  // 3Ã green = success
-        drawWriteScreen(g_webWrite ? "Web: Done!" : "Done!", NUM_SECTORS, NUM_SECTORS);
-        delay(1500);
-        showStatus("Write Tag\nWrite complete!");
-      } else if (partial) {
-        ledFlash(255, 165, 0, 3); // 3Ã amber = partial write
-        char ph2[28];
-        snprintf(ph2, sizeof(ph2), g_webWrite ? "Web: %d/16 partial" : "%d/16 partial", sectOk);
-        drawWriteScreen(ph2, sectOk, NUM_SECTORS); delay(1500);
-        char msg[64];
-        snprintf(msg, sizeof(msg), "Partial! %d/16 sec\nCard keyed wrong?", sectOk);
-        showStatus((String("Write Tag\n") + msg).c_str());
-      } else {
-        ledFlash(255, 0, 0, 3);  // 3Ã red = fail
-        drawWriteScreen(g_webWrite ? "Web: FAILED!" : "FAILED!", 0, NUM_SECTORS);
-        delay(1500);
-        showStatus("Write Tag\nWrite failed!\nTry a magic/FUID\ncard.");
+
+    unsigned long deadline = millis() + 20000;
+    unsigned long lastDraw  = 0;
+    bool gotCard = false;
+    bool tagOk = false;
+    bool partial = false;
+    int sectOk = 0;
+
+    while (millis() < deadline) {
+      httpServer.handleClient();
+      if (touchPoll()) {
+        g_webWrite = false;
+        g_writeSectorCb = nullptr;
+        enterReadTag();
+        return;
       }
+      // Refresh countdown every 500 ms
+      if (millis() - lastDraw > 500) {
+        int secsLeft = (int)((deadline - millis()) / 1000);
+        char ph[32];
+        if (ti == 0)
+          snprintf(ph, sizeof(ph), g_webWrite ? "Web: wait %ds..." : "wait %ds...", secsLeft);
+        else
+          snprintf(ph, sizeof(ph), "tag 2: wait %ds...", secsLeft);
+        drawWriteScreen(ph, 0, NUM_SECTORS);
+        lastDraw = millis();
+      }
+      if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
+        gotCard = true;
+        DBGF("[DUMP]  Card detected UID: %02X %02X %02X %02X - starting write...\n",
+             rfid.uid.uidByte[0], rfid.uid.uidByte[1],
+             rfid.uid.uidByte[2], rfid.uid.uidByte[3]);
+        ledSet(255, 255, 0);  // yellow = writing
+        drawWriteScreen(ti == 0 ? (g_webWrite ? "Web: writing..." : "writing...")
+                                : "tag 2: writing...", 0, NUM_SECTORS);
+        sectOk = rfidWriteDump(dumpBuf, true);
+        DBGF("[DUMP]  Write result: %d/%d sectors OK\n", sectOk, NUM_SECTORS);
+        tagOk = (sectOk == NUM_SECTORS);
+        partial = (sectOk > 0 && sectOk < NUM_SECTORS);
+        break;
+      }
+      delay(18);
+    }
+
+    if (!gotCard) {
+      g_writeSectorCb = nullptr;
+      ledFlash(255, 0, 0, 2);
+      drawWriteScreen(ti == 0 ? (g_webWrite ? "Web: timeout!" : "timeout!") : "tag 2: timeout!",
+                      0, NUM_SECTORS);
+      delay(1500);
       g_webWrite = false;
+      if (ti == 0) showStatus("Write Tag\nTimeout. No card.");
+      else showStatus("Write Tag\nTag 2 timeout.\nTag 1 was written.");
       appState = S_WIFI_INFO;
       return;
     }
-    delay(18);
+
+    if (!tagOk) {
+      g_writeSectorCb = nullptr;
+      g_webWrite = false;
+      if (partial) {
+        ledFlash(255, 165, 0, 3);  // amber = partial write
+        char ph2[36];
+        if (ti == 0) snprintf(ph2, sizeof(ph2), "%d/16 partial", sectOk);
+        else snprintf(ph2, sizeof(ph2), "tag 2: %d/16 partial", sectOk);
+        drawWriteScreen(ph2, sectOk, NUM_SECTORS);
+        delay(1500);
+        char msg[96];
+        if (ti == 0)
+          snprintf(msg, sizeof(msg), "Write Tag\nPartial! %d/16 sec\nCard keyed wrong?", sectOk);
+        else
+          snprintf(msg, sizeof(msg), "Write Tag\nTag 2 partial! %d/16 sec\nTag 1 was written.", sectOk);
+        showStatus(msg);
+      } else {
+        ledFlash(255, 0, 0, 3);
+        drawWriteScreen(ti == 0 ? "FAILED!" : "tag 2: FAILED!", 0, NUM_SECTORS);
+        delay(1500);
+        if (ti == 0) showStatus("Write Tag\nWrite failed!\nTry a magic/FUID\ncard.");
+        else showStatus("Write Tag\nTag 2 failed!\nTag 1 was written.");
+      }
+      appState = S_WIFI_INFO;
+      return;
+    }
+
+    if (ti < tagCount - 1) {
+      ledFlash(0, 255, 0, 2);
+      continue;
+    }
   }
-  DBGLN("[DUMP]  processDumpWrite: timeout â no card.");
-  ledFlash(255, 0, 0, 2);
-  drawWriteScreen(g_webWrite ? "Web: timeout!" : "timeout!", 0, NUM_SECTORS);
-  delay(1500);
-  showStatus("Write Tag\nTimeout. No card.");
-  g_webWrite = false;
+
   g_writeSectorCb = nullptr;
+  ledFlash(0, 255, 0, 3);
+  drawWriteScreen(g_webWrite ? "Web: Done!" : "Done!", NUM_SECTORS, NUM_SECTORS);
+  delay(1500);
+  showStatus("Write Tag\nWrite complete!");
+  delay(1200);
+  if (!offerLabelPrint()) {
+    g_webWrite = false;
+    return;  // nav already handled
+  }
+  showStatus("Write Tag\nWrite complete!");
+  g_webWrite = false;
   appState = S_WIFI_INFO;
 }
 static void fatDeleteCurrent() {

@@ -38,8 +38,14 @@ void labelSetTigerLabel(const char* brand, const char* title, const char* subtit
              (unsigned long)measure, unit);
   }
   snprintf(g_labelInfo.diameter, sizeof(g_labelInfo.diameter), "%.2f mm", diamMm);
-  snprintf(g_labelInfo.temps, sizeof(g_labelInfo.temps), "%u-%u C",
-           (unsigned)tMin, (unsigned)tMax);
+  if (tMin == 0 && tMax == 0) {
+    snprintf(g_labelInfo.temps, sizeof(g_labelInfo.temps), "n/a");
+  } else if (tMax == 0) {
+    snprintf(g_labelInfo.temps, sizeof(g_labelInfo.temps), "%u C", (unsigned)tMin);
+  } else {
+    snprintf(g_labelInfo.temps, sizeof(g_labelInfo.temps), "%u-%u C",
+             (unsigned)tMin, (unsigned)tMax);
+  }
   snprintf(g_labelInfo.colorHex, sizeof(g_labelInfo.colorHex), "#%02X%02X%02X", r, g, b);
   snprintf(g_labelInfo.footer, sizeof(g_labelInfo.footer), "%s", footer ? footer : "TigerTag");
   g_labelInfo.valid = true;

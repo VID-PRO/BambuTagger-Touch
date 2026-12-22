@@ -1018,23 +1018,28 @@ static bool rfidReadNTAGTag(TagInfo* t) {
 
   if (nPages < TT_MIN_READ_PAGES) return false;
 
-  if (tryParseTigerTag(ntagBuf, nPages, t)) {
-    // Save page data for later writing
+  auto saveNtagRaw = [&]() {
     ntagWritePages = nPages;
     memcpy(ntagWriteBuf, ntagBuf, nPages * 4);
+  };
+
+  if (tryParseTigerTag(ntagBuf, nPages, t)) {
+    // Save page data for later writing
+    saveNtagRaw();
     t->valid = true; return true;
   }
 
   static NdefRecord ndefRecs[NDEF_MAX_RECORDS];
   int nRecs = ndefParseRecords(ntagBuf, nPages, ndefRecs, NDEF_MAX_RECORDS);
   if (nRecs > 0) {
-    if (tryParseOpenSpool(ndefRecs, nRecs, t)) { t->valid = true; return true; }
-    if (tryParseOpenTag3D(ndefRecs, nRecs, t)) { t->valid = true; return true; }
-    if (tryParseSpoolEase(ndefRecs, nRecs, t)) { t->valid = true; return true; }
+    if (tryParseOpenSpool(ndefRecs, nRecs, t)) { saveNtagRaw(); t->valid = true; return true; }
+    if (tryParseOpenTag3D(ndefRecs, nRecs, t)) { saveNtagRaw(); t->valid = true; return true; }
+    if (tryParseSpoolEase(ndefRecs, nRecs, t)) { saveNtagRaw(); t->valid = true; return true; }
   }
 
   snprintf(t->filamentType, sizeof(t->filamentType), "Unknown NTAG");
   t->tagSource = TAG_SRC_UNKNOWN_NTAG;
+  saveNtagRaw();
   t->valid = true;
   return true;
 }
@@ -3562,6 +3567,7 @@ void enterLibraryMenu() {
 // ──────────────────────────────────────────────────────────────
 //  Screen / menu implementations
 // ──────────────────────────────────────────────────────────────
+#include "ui/screen_labelprint.h"
 #include "ui/screen_readtag.h"
 #include "ui/screen_clonetag.h"
 #include "ui/screen_tagtool.h"
