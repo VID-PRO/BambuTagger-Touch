@@ -160,6 +160,7 @@ static void ttStorageBusyHook(bool busy) {
 #include <freertos/FreeRTOS.h>
 #include "web_assets.h"
 #include "tigertag_runtime.h"
+#include "label_printer.h"
 
 // ──────────────────────────────────────────────────────────────
 //  Pin definitions

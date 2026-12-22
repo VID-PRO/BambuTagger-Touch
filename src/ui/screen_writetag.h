@@ -768,31 +768,174 @@ static int pickCreateAspect(const char* title) {
   return pickCreateFromItems(title);
 }
 
-static bool writeCreatedTag(const char* successMsg) {
-  showStatus("Write Tag\nPlace NTAG card\non reader");
-  ledSet(255, 200, 0);
-  unsigned long wt0 = millis();
-  bool written = false;
-  while (millis() - wt0 < 20000) {
+// Ask how many TigerTag NTAGs to write.
+// Returns 1 or 2; 0 on cancel/timeout/header tap; -1 when nav was handled.
+static int pickTigerTagCount() {
+  g_navTab = 2;
+  uiSetStatus("TigerTag write", COL_ACC);
+  lcd.fillScreen(COL_BG);
+  drawStatusBar(); drawSubHeader("How Many Tags?");
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_MUTED, COL_BG);
+  lcd.drawString("How many TigerTag NTAGs should be written?", LCD_WIDTH / 2, 100);
+  uiButton(100, 156, 280, 104, "1 Tag", UI_BTN_CARD);
+  uiButton(420, 156, 280, 104, "2 Tags (Twin)", UI_BTN_PRIMARY);
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextColor(COL_MUTED, COL_BG);
+  lcd.drawString("Two tags share the same data for both spool sides", LCD_WIDTH / 2, 300);
+  drawFooter(); lcdUpdate();
+
+  unsigned long t0 = millis();
+  while (millis() - t0 < 30000) {
     httpServer.handleClient();
-    if (touchPoll()) { enterReadTag(); return false; }
-    if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
-      written = rfidWriteNTAGPages(ntagWriteBuf, ntagWritePages);
-      rfid.PICC_HaltA(); rfid.PCD_StopCrypto1();
-      break;
+    int tx, ty;
+    if (touchGet(&tx, &ty)) {
+      while (touchGet(&tx, &ty)) { delay(10); }
+      if (ty >= UI_NAV_Y) {
+        if (uiHandleNavTap(tx, ty)) return -1;
+        continue;
+      }
+      if (ty < UI_HEADER_H) return 0;
+      if (ty >= 156 && ty <= 260) {
+        if (tx >= 100 && tx <= 380) return 1;
+        if (tx >= 420 && tx <= 700) return 2;
+      }
     }
-    delay(18);
+    delay(10);
   }
-  if (written) {
-    showStatus(successMsg);
-    ledFlash(0, 255, 0, 2);
-  } else {
-    showStatus("Write Tag\nWrite failed!\nTry NTAG card.");
-    ledFlash(255, 0, 0, 2);
+  return 0;
+}
+
+// Ask after writing whether to print the label on the Clabel printer.
+// Returns 1 yes, 0 no/timeout/header tap, -1 when nav was handled.
+static int askPrintLabel() {
+  g_navTab = 2;
+  uiSetStatus("Print label?", COL_ACC);
+  lcd.fillScreen(COL_BG);
+  drawStatusBar(); drawSubHeader("Print Label");
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  lcd.setTextDatum(MC_DATUM);
+  lcd.setTextColor(COL_TEXT, COL_BG);
+  lcd.drawString("Print label on the Clabel printer?", LCD_WIDTH / 2, 112);
+  const ClabelInfo& li = labelGetInfo();
+  char sub[96];
+  snprintf(sub, sizeof(sub), "%.60s %.80s", li.brand, li.title);
+  lcd.setFont(&fonts::FreeSans9pt7b);
+  lcd.setTextColor(COL_MUTED, COL_BG);
+  lcd.drawString(sub, LCD_WIDTH / 2, 144);
+  uiButton(90, 186, 290, 88, "Print Label", UI_BTN_PRIMARY);
+  uiButton(420, 186, 290, 88, "No", UI_BTN_CARD);
+  drawFooter(); lcdUpdate();
+
+  unsigned long t0 = millis();
+  while (millis() - t0 < 25000) {
+    httpServer.handleClient();
+    int tx, ty;
+    if (touchGet(&tx, &ty)) {
+      while (touchGet(&tx, &ty)) { delay(10); }
+      if (ty >= UI_NAV_Y) {
+        if (uiHandleNavTap(tx, ty)) return -1;
+        continue;
+      }
+      if (ty < UI_HEADER_H) return 0;
+      if (ty >= 186 && ty <= 274) {
+        if (tx >= 90 && tx <= 380) return 1;
+        if (tx >= 420 && tx <= 710) return 0;
+      }
+    }
+    delay(10);
   }
-  delay(3000);
+  return 0;
+}
+
+// Writes the prepared NTAG payload to one or two tags. For TigerTag writes
+// (offerLabel) the label prompt follows a successful write.
+static bool writeCreatedTag(const char* successMsg, int tagCount = 1, bool offerLabel = false) {
+  if (tagCount < 1) tagCount = 1;
+  if (tagCount > 2) tagCount = 2;
+
+  for (int i = 0; i < tagCount; i++) {
+    // Tag index / count nibble at user offset +39 (page 0x0D byte 3):
+    // 0x11 single tag, 0x12 first of two, 0x22 second of two.
+    ntagWriteBuf[TT_USER_BYTE_START + 39] = (uint8_t)(((i + 1) << 4) | (tagCount & 0x0F));
+
+    char waitMsg[96];
+    if (tagCount == 1)
+      snprintf(waitMsg, sizeof(waitMsg), "Write Tag\nPlace NTAG card\non reader");
+    else if (i == 0)
+      snprintf(waitMsg, sizeof(waitMsg), "TigerTag 1 of 2\nPlace tag 1\non reader");
+    else
+      snprintf(waitMsg, sizeof(waitMsg), "TigerTag 2 of 2\nTag 1 written!\nRemove tag 1\nPlace tag 2");
+
+    showStatus(waitMsg);
+    ledSet(255, 200, 0);
+    unsigned long wt0 = millis();
+    bool written = false;
+    while (millis() - wt0 < 20000) {
+      httpServer.handleClient();
+      if (touchPoll()) { enterReadTag(); return false; }
+      if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
+        written = rfidWriteNTAGPages(ntagWriteBuf, ntagWritePages);
+        rfid.PICC_HaltA(); rfid.PCD_StopCrypto1();
+        break;
+      }
+      delay(18);
+    }
+    if (!written) {
+      if (tagCount > 1 && i == 1)
+        showStatus("Write Tag\nTag 2 failed!\nTag 1 was written.");
+      else
+        showStatus("Write Tag\nWrite failed!\nTry NTAG card.");
+      ledFlash(255, 0, 0, 2);
+      delay(3000);
+      enterReadTag();
+      return false;
+    }
+    if (tagCount > 1 && i == 0) {
+      ledFlash(0, 255, 0, 1);
+      delay(400);
+    }
+  }
+
+  showStatus(successMsg);
+  ledFlash(0, 255, 0, 2);
+  delay(1500);
+
+  if (offerLabel) {
+    int pr = askPrintLabel();
+    if (pr < 0) return true;  // nav already handled
+    if (pr == 1) {
+      g_navTab = 2;
+      uiSetStatus("Printing label...", COL_AMBER);
+      lcd.fillScreen(COL_BG);
+      drawStatusBar(); drawSubHeader("Clabel Printer");
+      lcd.setFont(&fonts::FreeSansBold12pt7b);
+      lcd.setTextDatum(MC_DATUM);
+      lcd.setTextColor(COL_TEXT, COL_BG);
+      lcd.drawString("Printing label...", LCD_WIDTH / 2, 190);
+      lcd.setFont(&fonts::FreeSans9pt7b);
+      lcd.setTextColor(COL_MUTED, COL_BG);
+      lcd.drawString("Searching for the Clabel printer / sending data", LCD_WIDTH / 2, 228);
+      drawFooter(); lcdUpdate();
+
+      char err[48];
+      err[0] = '\0';
+      bool ok = labelPrintClabel(err, sizeof(err));
+      if (ok) {
+        showStatus("Clabel Printer\nLabel printed!");
+        ledFlash(0, 255, 0, 2);
+      } else {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Clabel Printer\nPrint failed!\n%s", err);
+        showStatus(msg);
+        ledFlash(255, 0, 0, 2);
+      }
+      delay(2800);
+    }
+  }
   enterReadTag();
-  return written;
+  return true;
 }
 
 static void processCreateOpenSpool() {
@@ -960,13 +1103,26 @@ static void processCreateTigerTagCatalog() {
     if (sel < 0 || sel >= catalogProductCount) { enterReadTag(); return; }
     CatalogProduct p = catalogProducts[sel];
     buildTigerTagProduct(p);
+    bool foundDia = false;
+    float dia = ttDbDiameter((uint8_t)p.data1, &foundDia);
+    if (!foundDia || dia <= 0.0f) dia = 1.75f;
+    const char* unitLabel = ttDbUnitLabel((uint8_t)(p.unit ? p.unit : 21));
+    char footer[32];
+    snprintf(footer, sizeof(footer), "TigerTag+ #%lu", (unsigned long)p.id);
+    labelSetTigerLabel(p.brand, p.title, p.material,
+                       p.colorR, p.colorG, p.colorB,
+                       p.measure, (unitLabel && unitLabel[0]) ? unitLabel : "g",
+                       dia, p.data2, p.data3, footer);
+    int tagCount = pickTigerTagCount();
+    if (tagCount < 0) return;
+    if (tagCount == 0) { enterReadTag(); return; }
     char shortTitle[48];
     snprintf(shortTitle, sizeof(shortTitle), "%.44s", p.title);
     char doneMsg[192];
     snprintf(doneMsg, sizeof(doneMsg),
              "Tag Tool\nTigerTag+ written!\n%s\nBrand: %s\nID: %lu",
              shortTitle, p.brand, (unsigned long)p.id);
-    writeCreatedTag(doneMsg);
+    writeCreatedTag(doneMsg, tagCount, true);
     return;
   }
 }
@@ -998,11 +1154,17 @@ static void processCreateTigerTagCustom() {
   uint16_t tMin = 200, tMax = 220;
   pickTemp(tMin, tMax);
   buildTigerTag(matId, brandId, subId, 0, r, g, b, 1000, 1.75f, tMin, tMax);
+  bool subNone = (subId == 0 || strcmp(subLabel, "None") == 0);
+  labelSetTigerLabel(brandLabel, matLabel, subNone ? "" : subLabel,
+                     r, g, b, 1000, "g", 1.75f, tMin, tMax, "TigerTag Custom");
+  int tagCount = pickTigerTagCount();
+  if (tagCount < 0) return;
+  if (tagCount == 0) { enterReadTag(); return; }
   char doneMsg[192];
   snprintf(doneMsg, sizeof(doneMsg),
            "Tag Tool\nTigerTag written!\n%s\nBrand: %s\nSub Type: %s",
            matLabel, brandLabel, subLabel);
-  writeCreatedTag(doneMsg);
+  writeCreatedTag(doneMsg, tagCount, true);
 }
 
 static void processCreateTigerTag() {
