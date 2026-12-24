@@ -25,7 +25,6 @@ Thumbs.db
 *~
 *.orig
 *.bak
-*.pdf
 
 # Compiled output
 *.o
