@@ -1,5 +1,5 @@
 ﻿import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, KeyRound, Lock, RefreshCw, Router, ShieldCheck, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { ExternalLink, KeyRound, Lock, Monitor, RefreshCw, Router, ShieldCheck, Trash2, Wifi, WifiOff } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { SignalBars } from '../components/SignalBars';
 import { Badge, Button, Callout, Card, MetaRow, TextField } from '../components/ui';
@@ -28,11 +28,22 @@ export function ConfigPage() {
   const [tokenBusy, setTokenBusy] = useState(false);
   const [tokenFeedback, setTokenFeedback] = useState<Feedback>(null);
 
+  const [dimMin, setDimMin] = useState(5);
+  const [sleepMin, setSleepMin] = useState(10);
+  const [savingDisplay, setSavingDisplay] = useState(false);
+  const [displayFeedback, setDisplayFeedback] = useState<Feedback>(null);
+
   useEffect(() => {
     if (!cfg) return;
     setSsid(cfg.wifi.ssid || '');
     setTouched(false);
   }, [cfg?.wifi.ssid]);
+
+  useEffect(() => {
+    if (!cfg) return;
+    setDimMin(cfg.display?.dimTimeoutMin ?? 5);
+    setSleepMin(cfg.display?.sleepTimeoutMin ?? 10);
+  }, [cfg?.display?.dimTimeoutMin, cfg?.display?.sleepTimeoutMin]);
 
   if (!s || !cfg) return <PageLoading />;
 
@@ -90,6 +101,29 @@ export function ConfigPage() {
       k.toast(msg, 'error');
     } finally {
       setSavingWifi(false);
+    }
+  };
+
+  const dimOptions = Array.from(new Set([0, 1, 2, 3, 5, 10, 15, 30, dimMin])).sort((a, b) => a - b);
+  const sleepOptions = Array.from(new Set([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, sleepMin])).sort((a, b) => a - b);
+  const minuteLabel = (m: number) => (m === 0 ? 'Nie' : `${m} Min`);
+
+  const saveDisplay = async () => {
+    if (!k.backend || savingDisplay) return;
+    setSavingDisplay(true);
+    setDisplayFeedback(null);
+    try {
+      const res = await k.backend.updateDisplay({ dimTimeoutMin: dimMin, sleepTimeoutMin: sleepMin });
+      const message = res.message || (res.success ? 'Anzeige-Einstellungen gespeichert.' : 'Anzeige-Einstellungen konnten nicht gespeichert werden.');
+      setDisplayFeedback({ tone: res.success ? 'success' : 'danger', text: message });
+      k.toast(message, res.success ? 'ok' : 'error');
+      if (res.success) await k.refreshConfig();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setDisplayFeedback({ tone: 'danger', text: msg });
+      k.toast(msg, 'error');
+    } finally {
+      setSavingDisplay(false);
     }
   };
 
@@ -186,6 +220,47 @@ export function ConfigPage() {
       </Card>
 
       <div className="stack-col">
+        <Card
+          eyebrow="ANZEIGE &amp; SCREENSAVER"
+          title="Display schonen"
+          subtitle="Wie beim SpoolBuddy dimmt der Touch das Backlight nach Inaktivität und schaltet es später ganz ab. Tippen weckt ihn wieder."
+        >
+          <div className="form-grid">
+            <label className="field">
+              <span className="field-label">Dimmen nach</span>
+              <select className="input" value={dimMin} onChange={(e) => setDimMin(Number(e.target.value))}>
+                {dimOptions.map((m) => (
+                  <option key={m} value={m}>{minuteLabel(m)}</option>
+                ))}
+              </select>
+              <span className="field-hint">Backlight auf 20 % – 0 = Nie.</span>
+            </label>
+            <label className="field">
+              <span className="field-label">Schlafen nach</span>
+              <select className="input" value={sleepMin} onChange={(e) => setSleepMin(Number(e.target.value))}>
+                {sleepOptions.map((m) => (
+                  <option key={m} value={m}>{minuteLabel(m)}</option>
+                ))}
+              </select>
+              <span className="field-hint">Backlight aus – 0 = Nie.</span>
+            </label>
+          </div>
+          <div className="hero-actions">
+            <Button icon={<Monitor size={16} />} onClick={() => void saveDisplay()} loading={savingDisplay} disabled={savingDisplay}>
+              Anzeige speichern
+            </Button>
+            <span className="muted small">Werte werden im NVS gespeichert und gelten sofort.</span>
+          </div>
+          {displayFeedback && (
+            <Callout tone={displayFeedback.tone} title={displayFeedback.tone === 'success' ? 'Anzeige-Einstellungen gespeichert' : 'Anzeige-Einstellungen konnten nicht gespeichert werden'}>
+              {displayFeedback.text}
+            </Callout>
+          )}
+          <Callout tone="info" title="So arbeitet der Screensaver">
+            Nach <strong>Dimmen nach</strong> wird das Display auf 20 % abgedunkelt, nach <strong>Schlafen nach</strong> schaltet die Hintergrundbeleuchtung komplett ab. Ein Tippen weckt den Touch; der erste Tipp wird nur zum Aufwecken verwendet. Tag-Scans und laufende Schreib-/Update-Fortschritte wecken ihn ebenfalls.
+          </Callout>
+        </Card>
+
         <Card
           eyebrow="WLAN WECHSELN"
           title="Heimnetzwerk"

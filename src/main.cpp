@@ -129,7 +129,13 @@ struct DisplayPauseGuard {
   DisplayPauseGuard() { displayPause(); }
   ~DisplayPauseGuard() { displayResume(); }
 };
-static inline void lcdUpdate() { if (!displayIsPaused()) lcd.display(); }
+static void screensaverNoteActivity();
+static inline void lcdUpdate() {
+  // Every real screen repaint (tag read, progress, user action) is activity
+  // and wakes/restores the backlight.
+  screensaverNoteActivity();
+  if (!displayIsPaused()) lcd.display();
+}
 static void ttStorageBusyHook(bool busy) {
   if (busy) displayPause(); else displayResume();
 }
@@ -2354,6 +2360,102 @@ int rfidWriteDump(const uint8_t* buf, bool /*isMagicCard — now auto-detected v
 // ──────────────────────────────────────────────────────────────
 //  Touchscreen / display helpers
 // ──────────────────────────────────────────────────────────────
+
+// ── Backlight / screensaver (SpoolBuddy-style: awake -> dim -> sleep) ──
+enum ScreenPower : uint8_t { SCREEN_AWAKE = 0, SCREEN_DIM, SCREEN_SLEEP };
+static int g_dimTimeoutMin = DEFAULT_DIM_TIMEOUT_MIN;
+static int g_sleepTimeoutMin = DEFAULT_SLEEP_TIMEOUT_MIN;
+static ScreenPower g_screenPower = SCREEN_AWAKE;
+static uint32_t g_lastActivityMs = 0;
+static bool g_backlightPwm = false;
+static bool g_wakeSwallow = false;
+
+static void backlightWrite(uint8_t duty) {
+  if (g_backlightPwm) ledcWrite(BACKLIGHT_CHANNEL, duty);
+  else digitalWrite(PIN_BACKLIGHT, duty > 0 ? HIGH : LOW);
+}
+
+static void backlightBegin() {
+  // GPIO was held HIGH early in setup so the panel lights immediately during
+  // lcd.init(); switch it over to PWM now for dimming/sleep.
+  ledcSetup(BACKLIGHT_CHANNEL, BACKLIGHT_PWM_HZ, 8);
+  ledcAttachPin(PIN_BACKLIGHT, BACKLIGHT_CHANNEL);
+  g_backlightPwm = true;
+  backlightWrite(255);
+}
+
+static void screensaverLoad() {
+  DisplayPauseGuard _dpg;
+  prefs.begin("display", true);
+  int dim = prefs.getInt("dim_min", DEFAULT_DIM_TIMEOUT_MIN);
+  int sleep = prefs.getInt("sleep_min", DEFAULT_SLEEP_TIMEOUT_MIN);
+  prefs.end();
+  if (dim < 0 || dim > 1440) dim = DEFAULT_DIM_TIMEOUT_MIN;
+  if (sleep < 0 || sleep > 1440) sleep = DEFAULT_SLEEP_TIMEOUT_MIN;
+  g_dimTimeoutMin = dim;
+  g_sleepTimeoutMin = sleep;
+  g_screenPower = SCREEN_AWAKE;
+  g_lastActivityMs = millis();
+}
+
+static void screensaverSave() {
+  DisplayPauseGuard _dpg;
+  prefs.begin("display", false);
+  prefs.putInt("dim_min", g_dimTimeoutMin);
+  prefs.putInt("sleep_min", g_sleepTimeoutMin);
+  prefs.end();
+}
+
+static uint32_t screensaverTimeoutMs(int minutes) {
+  if (minutes <= 0) return UINT32_MAX;
+  uint64_t ms = (uint64_t)minutes * 60000ULL;
+  return ms > 0xFFFFFFFFULL ? UINT32_MAX : (uint32_t)ms;
+}
+
+static void screensaverApplyPower(ScreenPower p) {
+  if (p == g_screenPower) return;
+  g_screenPower = p;
+  uint8_t duty = 255;
+  if (p == SCREEN_DIM) duty = (uint8_t)((BACKLIGHT_DIM_PCT * 255) / 100);
+  else if (p == SCREEN_SLEEP) duty = 0;
+  backlightWrite(duty);
+}
+
+static void screensaverTick() {
+  uint32_t inactive = millis() - g_lastActivityMs;
+  uint32_t sleepAfter = screensaverTimeoutMs(g_sleepTimeoutMin);
+  uint32_t dimAfter = screensaverTimeoutMs(g_dimTimeoutMin);
+  ScreenPower want = SCREEN_AWAKE;
+  if (sleepAfter != UINT32_MAX && inactive >= sleepAfter) want = SCREEN_SLEEP;
+  else if (dimAfter != UINT32_MAX && inactive >= dimAfter) want = SCREEN_DIM;
+  if (want != g_screenPower) screensaverApplyPower(want);
+}
+
+static void screensaverNoteActivity() {
+  g_lastActivityMs = millis();
+  if (g_screenPower != SCREEN_AWAKE) screensaverApplyPower(SCREEN_AWAKE);
+}
+
+static void screensaverWakeFromTouch() {
+  g_lastActivityMs = millis();
+  g_screenPower = SCREEN_AWAKE;
+  backlightWrite(255);
+  // Absorb this whole touch until the finger lifts so the tap that wakes
+  // the screen cannot trigger a button underneath.
+  g_wakeSwallow = true;
+}
+
+static int screensaverDimTimeoutMin() { return g_dimTimeoutMin; }
+static int screensaverSleepTimeoutMin() { return g_sleepTimeoutMin; }
+
+static void screensaverSetTimeouts(int dim, int sleep) {
+  g_dimTimeoutMin = dim;
+  g_sleepTimeoutMin = sleep;
+  screensaverSave();
+  screensaverNoteActivity();
+  screensaverTick();
+}
+
 static bool touchPoll() { int tx, ty; return touchGet(&tx, &ty); }
 static bool touchCalLoad(uint16_t* params) {
   DisplayPauseGuard _dpg;
@@ -2369,8 +2471,23 @@ static void touchCalSave(uint16_t* params) {
   prefs.end();
 }
 static bool touchGet(int* tx, int* ty) {
+  screensaverTick();
   lgfx::touch_point_t tp;
-  if (!lcd.getTouch(&tp, 1)) return false;
+  if (!lcd.getTouch(&tp, 1)) {
+    g_wakeSwallow = false;   // finger lifted: next tap acts normally
+    return false;
+  }
+  // Touching a dimmed/sleeping screen only wakes it and is swallowed until
+  // the finger lifts (SpoolBuddy's wake guard behaviour).
+  if (g_wakeSwallow) {
+    g_lastActivityMs = millis();
+    return false;
+  }
+  if (g_screenPower != SCREEN_AWAKE) {
+    screensaverWakeFromTouch();
+    return false;
+  }
+  g_lastActivityMs = millis();
   if (tx) *tx = tp.x;
   if (ty) *ty = tp.y;
   return true;
@@ -3138,8 +3255,39 @@ void apiConfig() {
   wifi["apIp"] = "192.168.4.1";
   JsonObject github = root["github"].to<JsonObject>();
   github["tokenSet"] = (ghToken.length() > 0);
+  JsonObject display = root["display"].to<JsonObject>();
+  display["dimTimeoutMin"] = screensaverDimTimeoutMin();
+  display["sleepTimeoutMin"] = screensaverSleepTimeoutMin();
   String out;
   serializeJson(doc, out);
+  httpServer.send(200, "application/json", out);
+}
+
+// POST /api/display - update the screensaver timeouts (0 = Never).
+void apiDisplaySet() {
+  DBGLN("[HTTP]  POST /api/display");
+  JsonDocument req;
+  DeserializationError err = deserializeJson(req, httpServer.arg("plain"));
+  JsonDocument resp;
+  bool ok = false;
+  String message;
+  if (err || !req["dimTimeoutMin"].is<int>() || !req["sleepTimeoutMin"].is<int>()) {
+    message = "Ungültige Anfrage.";
+  } else {
+    int dim = req["dimTimeoutMin"].as<int>();
+    int sleep = req["sleepTimeoutMin"].as<int>();
+    if (dim < 0 || dim > 1440 || sleep < 0 || sleep > 1440) {
+      message = "Zeitwerte müssen zwischen 0 und 1440 Minuten liegen.";
+    } else {
+      screensaverSetTimeouts(dim, sleep);
+      ok = true;
+      message = "Anzeige-Einstellungen gespeichert.";
+    }
+  }
+  resp["success"] = ok;
+  resp["message"] = message;
+  String out;
+  serializeJson(resp, out);
   httpServer.send(200, "application/json", out);
 }
 
@@ -3710,6 +3858,7 @@ void setupHTTPServer() {
   httpServer.on("/api/status", HTTP_GET, apiStatus);
   httpServer.on("/api/config", HTTP_GET, apiConfig);
   httpServer.on("/api/wifi", HTTP_POST, apiWifi);
+  httpServer.on("/api/display", HTTP_POST, apiDisplaySet);
   httpServer.on("/api/token", HTTP_GET, apiTokenGet);
   httpServer.on("/api/token", HTTP_POST, apiTokenSet);
   httpServer.on("/api/scan", HTTP_GET, apiScan);
@@ -3840,11 +3989,13 @@ void setup() {
 
   // ── Touchscreen display (ST7262 RGB + GT911) ──────────
   DBGLN("backlight..."); Serial.flush();
-  pinMode(2, OUTPUT); digitalWrite(2, HIGH);
+  pinMode(PIN_BACKLIGHT, OUTPUT); digitalWrite(PIN_BACKLIGHT, HIGH);
   DBGLN("backlight done"); Serial.flush();
   DBGLN("LCD init..."); Serial.flush();
   bool ok = lcd.init();
   DBGF("LCD init=%d\n", ok); Serial.flush();
+  backlightBegin();
+  screensaverLoad();
   DBGLN("LCD setBrightness..."); Serial.flush();
   lcd.setBrightness(255);
   DBGLN("LCD setRotation..."); Serial.flush();
@@ -4139,6 +4290,7 @@ static uint32_t loopCount = 0;
 void loop() {
   httpServer.handleClient();
   ttRuntimeAutoTick(WiFi.status() == WL_CONNECTED && !apMode);
+  screensaverTick();
   handleTouch();
 
   switch (appState) {

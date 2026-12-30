@@ -67,6 +67,16 @@
 #define LCD_WIDTH   800
 #define LCD_HEIGHT  480
 
+// ── Backlight / screensaver (same behaviour as SpoolBuddy) ───
+// Awake = 100 %, Dim = 20 %, Sleep = backlight off.  Timeouts are stored in
+// NVS (namespace "display") and configurable via the web UI; 0 = Never.
+#define PIN_BACKLIGHT            2
+#define BACKLIGHT_CHANNEL        0
+#define BACKLIGHT_PWM_HZ         20000
+#define BACKLIGHT_DIM_PCT        20
+#define DEFAULT_DIM_TIMEOUT_MIN  5
+#define DEFAULT_SLEEP_TIMEOUT_MIN 10
+
 // ── SpoolBuddy-style colour palette (RGB565) ──────────────────
 // Mirrors BambuTagger-Console / BambuTagger-SpoolBuddy:
 // dark #1A1A1A background, #2D2D2D bars/cards, #3D3D3D borders,

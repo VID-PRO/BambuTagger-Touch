@@ -116,6 +116,13 @@ export interface StatusResponse {
   tigertag?: TigerTagRuntimeStatus;
 }
 
+export interface DisplayConfig {
+  dimTimeoutMin: number;
+  sleepTimeoutMin: number;
+}
+
+export type DisplayUpdate = DisplayConfig;
+
 export interface ConfigResponse {
   wifi: {
     ssid: string;
@@ -127,6 +134,7 @@ export interface ConfigResponse {
   github: {
     tokenSet: boolean;
   };
+  display: DisplayConfig;
 }
 
 export interface WifiUpdate {

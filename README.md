@@ -76,6 +76,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **Magic card support** | Gen1A (0x40/0x43 backdoor), Gen2 (CUID/FUID implicit), Gen3 (APDU), Gen4 (GTU/GDM CF-command) |
 | **Key derivation** | HKDF-SHA256 with Bambu Lab salt — no hardcoded keys |
 | **Touch UI** | SpoolBuddy-style dark 800×480 interface: 40 px header with wordmark, 28 px title bar, live status strip, 48 px bottom navigation (**Read / Clone / Write / Library / Tool / System**) with **Read** as start page, **Library** chooser for GitHub/BambuMan and **System** including OTA update; dark cards, green accents and FreeSans fonts |
+| **Screensaver** | SpoolBuddy-style inactivity handling: backlight dims to 20 % after the **Dim after** timeout and turns fully off after **Sleep after** (defaults 5/10 min; configurable in the web UI, `0` = Never, stored in NVS). A touch wakes the screen and is swallowed for that press so no button underneath fires; tag scans and active progress repaints also wake/keep it awake |
 | **Web UI** | Modern German React/Vite UI (Übersicht, Lokale Bibliothek, GitHub-Bibliothek, BambuMan, System, Firmware, Konfiguration) embedded as gzip assets; live status rail, storage breakdown with Full Download removal, demo mode (`?demo=1`), responsive |
 | **GitHub browser** | Browse & download dump files on-device via touch |
 | **OTA updates** | Integrated under **System** on the display (plus Firmware page in the web UI); checks GitHub releases and flashes with live progress bar |
@@ -316,7 +317,7 @@ Open `http://BambuTagger-Touch.local` or the IP address shown on the display. Th
 | **BambuMan** | Sync the bambuman.ee catalog, run **Full Download** (compact offline pack) or remove it, search by material/type/colour/UID, fetch dumps by UID, write or delete downloaded files |
 | **System** | Device info, RAM/PSRAM/FAT usage including storage breakdown, connection state, reboot, last tag details |
 | **Firmware** | Check the latest GitHub release and install firmware over the air |
-| **Konfiguration** | WiFi scan/connect, GitHub API token, hotspot fallback info |
+| **Konfiguration** | WiFi scan/connect, GitHub API token, display/screensaver timeouts, hotspot fallback info |
 
 The old **Local Library / GitHub Library / BambuMan Library / System / OTA Update / Config** tabs were replaced by these pages in the React/Vite UI; old bookmarks such as `/config`, `/update` or `/settings` redirect to the new routes.
 
@@ -328,8 +329,9 @@ The old **Local Library / GitHub Library / BambuMan Library / System / OTA Updat
 | -------- | ------ | ------------- |
 | `GET` | `/api/meta` | Device metadata (`name`, `version`, `build`, `chip`, `mac`, `uptimeSec`, heap/PSRAM, flash, `webBuild`) |
 | `GET` | `/api/status` | Live status: `meta`, `network` (WiFi mode, SSID, IP, RSSI, hostname, AP info), `storage` (FAT usage, user `dumpCount`, `selectedDump`, `fullDownloadInstalled`, `fullDownloadTags`, `breakdown` for full download/catalog/tigerTag/dumps), `appState`, `lastTag`, `githubTokenSet`, `wifiPassSet` |
-| `GET` | `/api/config` | Saved WiFi config (`ssid`, `passSet`, `hostname`, `apSsid`, `apIp`) and `github.tokenSet` (never returns secrets) |
+| `GET` | `/api/config` | Saved WiFi config (`ssid`, `passSet`, `hostname`, `apSsid`, `apIp`), `github.tokenSet` (never returns secrets) and `display` (`dimTimeoutMin`, `sleepTimeoutMin`) |
 | `POST` | `/api/wifi` | `{"ssid":"…","pass":"…"}` — save and reconnect; omit `pass` to keep the stored password for the same SSID |
+| `POST` | `/api/display` | `{"dimTimeoutMin":5,"sleepTimeoutMin":10}` — save screensaver timeouts in NVS (0–1440 minutes, `0` = Never) |
 | `GET` | `/api/scan` | Nearby WiFi networks (`ssid`, `rssi`, `auth`, `channel`) |
 | `GET` | `/api/list?path=…` | GitHub directory listing |
 | `POST` | `/api/download` | `{"path":"…","name":"…"}` — download a GitHub dump to FAT |

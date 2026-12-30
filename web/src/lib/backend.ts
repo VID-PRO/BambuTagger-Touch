@@ -3,6 +3,7 @@ import type {
   BambuManFile,
   ConfigResponse,
   DeviceInfo,
+  DisplayUpdate,
   FilesResponse,
   GitHubEntry,
   ReleaseInfo,
@@ -17,6 +18,7 @@ export interface Backend {
   getStatus(): Promise<StatusResponse>;
   getConfig(): Promise<ConfigResponse>;
   updateWifi(update: WifiUpdate): Promise<{ success: boolean; message: string }>;
+  updateDisplay(update: DisplayUpdate): Promise<{ success: boolean; message: string }>;
   updateToken(token: string): Promise<{ success: boolean; message: string }>;
   scanWifi(): Promise<WifiNetwork[]>;
   listFiles(dir: string): Promise<FilesResponse>;
@@ -141,6 +143,12 @@ export class HttpBackend implements Backend {
       method: 'POST',
       body: JSON.stringify(update),
     }, 20000);
+  }
+  updateDisplay(update: DisplayUpdate) {
+    return httpJson<{ success: boolean; message: string }>(this.baseUrl, '/api/display', {
+      method: 'POST',
+      body: JSON.stringify(update),
+    }, 8000);
   }
   updateToken(token: string) {
     return httpJson<{ success: boolean; message: string }>(this.baseUrl, '/api/token', {

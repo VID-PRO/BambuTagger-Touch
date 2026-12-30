@@ -4,6 +4,7 @@ import type {
   BambuManCatalogEntry,
   BambuManFile,
   ConfigResponse,
+  DisplayUpdate,
   DeviceInfo,
   FileEntry,
   FilesResponse,
@@ -94,6 +95,7 @@ export class MockBackend implements Backend {
       apIp: '192.168.4.1',
     },
     github: { tokenSet: true },
+    display: { dimTimeoutMin: 5, sleepTimeoutMin: 10 },
   };
 
   private wifiConnected = true;
@@ -234,6 +236,7 @@ export class MockBackend implements Backend {
     return {
       wifi: { ...this.config.wifi },
       github: { ...this.config.github },
+      display: { ...this.config.display },
     };
   }
 
@@ -246,6 +249,19 @@ export class MockBackend implements Backend {
     this.wifiConnected = true;
     this.apMode = false;
     return { success: true, message: 'WLAN gespeichert – Verbindung wird neu aufgebaut.' };
+  }
+
+  async updateDisplay(update: DisplayUpdate) {
+    await sleep(250);
+    if (update.dimTimeoutMin < 0 || update.dimTimeoutMin > 1440 ||
+        update.sleepTimeoutMin < 0 || update.sleepTimeoutMin > 1440) {
+      return { success: false, message: 'Zeitwerte müssen zwischen 0 und 1440 Minuten liegen.' };
+    }
+    this.config.display = {
+      dimTimeoutMin: update.dimTimeoutMin,
+      sleepTimeoutMin: update.sleepTimeoutMin,
+    };
+    return { success: true, message: 'Anzeige-Einstellungen gespeichert.' };
   }
 
   async updateToken(token: string) {
