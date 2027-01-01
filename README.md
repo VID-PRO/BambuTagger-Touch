@@ -18,6 +18,8 @@
   <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
 </p>
 
+**English** | [Deutsch](README-de.md)
+
 <p align="center">
   <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger-Touch web UI overview with live status rail, storage tiles, last read tag details and quick links" width="760"></a><br>
   <sub><b>Web UI · Übersicht</b> — live status rail, storage tiles, last read tag details and quick links (Demo-Modus).</sub>
