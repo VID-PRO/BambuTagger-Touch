@@ -1,5 +1,5 @@
 # ============================================================
-#  BambuTagger-Touch - Build & Release
+#  BambuTagger-TagBuddy - Build & Release
 #  Builds the embedded web UI (React/Vite), embeds the gzip
 #  assets into the firmware, compiles the ESP32-S3 sketch via
 #  PlatformIO and publishes a GitHub Release on version tags
@@ -26,7 +26,7 @@ jobs:
     env:
       # Injected by scripts/version.py into the firmware build (tag v2.0.2 ->
       # firmware version 2.0.2). Branch pushes fall back to the nearest tag-dev.
-      TOUCH_VERSION: ${{ github.ref_name }}
+      TAGBUDDY_VERSION: ${{ github.ref_name }}
 
     steps:
       - name: Checkout repository
@@ -82,7 +82,7 @@ jobs:
           test -n "$BOOT_APP0"
 
           mkdir -p build
-          MERGED="build/BambuTagger-Touch_merged.bin"
+          MERGED="build/BambuTagger-TagBuddy_merged.bin"
 
           # ESP32-S3: bootloader at 0x0, partition table at 0x8000,
           # otadata (boot_app0) at 0xe000, app0 at 0x10000.
@@ -107,7 +107,7 @@ jobs:
       - name: Upload firmware artefacts
         uses: actions/upload-artifact@v4
         with:
-          name: BambuTagger-Touch-firmware-${{ github.sha }}
+          name: BambuTagger-TagBuddy-firmware-${{ github.sha }}
           retention-days: 30
           path: build/
           if-no-files-found: error
@@ -122,14 +122,14 @@ jobs:
             build/firmware.bin
             build/bootloader.bin
             build/partitions.bin
-            build/BambuTagger-Touch_merged.bin
+            build/BambuTagger-TagBuddy_merged.bin
           body: |
             ## Flashing instructions
 
             ### Easiest - merged binary (single file, address 0x0)
             ```
             python -m esptool --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 \
-              write-flash 0x0 BambuTagger-Touch_merged.bin
+              write-flash 0x0 BambuTagger-TagBuddy_merged.bin
             ```
 
             ### Manual - three separate files

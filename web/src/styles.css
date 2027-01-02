@@ -2742,7 +2742,7 @@ select.input {
 
 
 /* ==========================================================================
-   BambuTagger-Gateway additions (status rail, ports, guide, release)
+   BambuTagger-LinkBuddy additions (status rail, ports, guide, release)
    ========================================================================== */
 
 .gw-flow {
@@ -3584,7 +3584,7 @@ select.input {
   }
 }
 /* ==========================================================================
-   BambuTagger-Touch additions (file browser, dropzone, tag info)
+   BambuTagger-TagBuddy additions (file browser, dropzone, tag info)
    ========================================================================== */
 
 .tag-hero {

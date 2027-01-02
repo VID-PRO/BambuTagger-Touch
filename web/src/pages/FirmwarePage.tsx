@@ -72,7 +72,7 @@ export function FirmwarePage() {
       await sleep(800);
     }
     if (Date.now() - t0 >= 120000) {
-      throw new Error('Das Touch hat sich nach dem Update nicht wieder gemeldet. Bitte Strom prüfen und die Seite neu laden.');
+      throw new Error('Das TagBuddy hat sich nach dem Update nicht wieder gemeldet. Bitte Strom prüfen und die Seite neu laden.');
     }
     await k.refresh();
   };
@@ -125,7 +125,7 @@ export function FirmwarePage() {
     phase === 'starting'
       ? 'Verbindung zu GitHub wird aufgebaut …'
       : phase === 'installing'
-        ? 'Update wird geladen und geschrieben, Touch startet neu …'
+        ? 'Update wird geladen und geschrieben, TagBuddy startet neu …'
         : '';
 
   return (
@@ -137,13 +137,13 @@ export function FirmwarePage() {
             Aktuell bleiben. <span className="accent">Ohne USB-Kabel.</span>
           </>
         }
-        lead="Prüfe das neueste GitHub-Release und installiere die Firmware direkt auf dem Touch. Deine WLAN-, Token- und Tag-Daten bleiben dabei erhalten."
+        lead="Prüfe das neueste GitHub-Release und installiere die Firmware direkt auf dem TagBuddy. Deine WLAN-, Token- und Tag-Daten bleiben dabei erhalten."
       />
 
       <div className="two-col">
         <Card eyebrow="GERÄT" title="Version &amp; Verbindung" action={<Badge tone="accent">v{m.version}</Badge>}>
           <div className="meta-grid">
-            <MetaRow label="Firmware" value={`BambuTagger-Touch ${m.version}`} />
+            <MetaRow label="Firmware" value={`BambuTagger-TagBuddy ${m.version}`} />
             <MetaRow label="Build" value={m.build} mono />
             <MetaRow label="Hostname" value={`${n.hostname}.local`} />
             <MetaRow label="IP-Adresse" value={n.staConnected ? n.ip : n.apActive ? n.apIp : '—'} mono />
@@ -172,7 +172,7 @@ export function FirmwarePage() {
               <span className="help-icon"><CloudDownload size={16} /></span>
               <div>
                 <strong>Neustart inklusive</strong>
-                <span className="muted small">Nach dem Schreiben startet das Touch automatisch neu. Die Weboberfläche verbindet sich danach wieder selbstständig.</span>
+                <span className="muted small">Nach dem Schreiben startet das TagBuddy automatisch neu. Die Weboberfläche verbindet sich danach wieder selbstständig.</span>
               </div>
             </div>
           </div>
@@ -182,7 +182,7 @@ export function FirmwarePage() {
       <Card
         eyebrow="GITHUB-RELEASE"
         title="Ein-Klick-Update"
-        subtitle="Prüft das neueste Release auf GitHub und installiert die Firmware direkt auf dem Touch."
+        subtitle="Prüft das neueste Release auf GitHub und installiert die Firmware direkt auf dem TagBuddy."
         action={
           <Button
             variant="outline"
@@ -230,12 +230,12 @@ export function FirmwarePage() {
           )}
           {error && phase === 'error' && !release && (
             <Callout tone="warning" title="Kein GitHub-Zugriff">
-              Prüfe die WLAN-Verbindung des Touch und versuche es erneut. Die Firmware-Prüfung benötigt eine Internetverbindung.
+              Prüfe die WLAN-Verbindung des TagBuddy und versuche es erneut. Die Firmware-Prüfung benötigt eine Internetverbindung.
             </Callout>
           )}
           {phase === 'done' && (
             <Callout tone="success" title="Update abgeschlossen">
-              Das Touch läuft mit der neuen Firmware. Deine Einstellungen bleiben erhalten.
+              Das TagBuddy läuft mit der neuen Firmware. Deine Einstellungen bleiben erhalten.
             </Callout>
           )}
         </div>
@@ -254,7 +254,7 @@ export function FirmwarePage() {
           <span className="callout-icon"><ShieldAlert size={16} /></span>
           <div className="callout-body">
             <div className="callout-text">
-              Das Update wird von GitHub (<code>VID-PRO/BambuTagger-Touch</code>) geladen, geprüft und in die freie OTA-Partition geschrieben. Das Touch startet danach automatisch neu.
+              Das Update wird von GitHub (<code>VID-PRO/BambuTagger-TagBuddy</code>) geladen, geprüft und in die freie OTA-Partition geschrieben. Das TagBuddy startet danach automatisch neu.
             </div>
           </div>
         </div>
@@ -297,7 +297,7 @@ export function FirmwarePage() {
               <span className="field-label">
                 {upPhase === 'uploading'
                   ? `Firmware wird übertragen … ${upPct}%`
-                  : 'Firmware wird geschrieben, Touch startet neu …'}
+                  : 'Firmware wird geschrieben, TagBuddy startet neu …'}
               </span>
               <span className="slider-value">{upPct}%</span>
             </div>
@@ -309,14 +309,14 @@ export function FirmwarePage() {
         )}
         {upPhase === 'done' && (
           <Callout tone="success" title="Update abgeschlossen">
-            Die Firmware{upDoneSize ? ` (${Math.max(1, Math.round(upDoneSize / 1024))} KB)` : ''} wurde geschrieben und das Touch ist neu gestartet. WLAN, Token und Tag-Dumps bleiben erhalten.
+            Die Firmware{upDoneSize ? ` (${Math.max(1, Math.round(upDoneSize / 1024))} KB)` : ''} wurde geschrieben und das TagBuddy ist neu gestartet. WLAN, Token und Tag-Dumps bleiben erhalten.
           </Callout>
         )}
         <div className="callout callout-info" style={{ marginBottom: 0 }}>
           <span className="callout-icon"><ShieldCheck size={16} /></span>
           <div className="callout-body">
             <div className="callout-text">
-              Die Datei wird per <code>POST /api/ota/upload</code> an das Touch übertragen und in die freie OTA-Partition geschrieben. Der Fortschritt erscheint auch auf dem Touchdisplay.
+              Die Datei wird per <code>POST /api/ota/upload</code> an das TagBuddy übertragen und in die freie OTA-Partition geschrieben. Der Fortschritt erscheint auch auf dem Touchdisplay.
             </div>
           </div>
         </div>

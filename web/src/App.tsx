@@ -74,7 +74,7 @@ function Sidebar({ route, onConnect }: { route: Route; onConnect: () => void }) 
         <img src={logoUrl} className="brand-logo" alt="BambuTagger Logo" />
         <span className="brand-copy">
           <span className="brand-name">BambuTagger</span>
-          <span className="brand-sub">TOUCH</span>
+          <span className="brand-sub">TAGBUDDY</span>
         </span>
       </a>
 
@@ -92,7 +92,7 @@ function Sidebar({ route, onConnect }: { route: Route; onConnect: () => void }) 
           <div className="device-card-top">
             <span className={`conn-dot ${k.mode === 'demo' ? 'is-demo' : k.connected ? 'is-on' : 'is-off'}`} />
             <span className="device-card-title">
-              {k.mode === 'demo' ? 'Browser-Demo' : k.connected ? 'Touch online' : 'Touch getrennt'}
+              {k.mode === 'demo' ? 'Browser-Demo' : k.connected ? 'TagBuddy online' : 'TagBuddy getrennt'}
             </span>
           </div>
           {k.mode === 'demo' ? (
@@ -133,7 +133,7 @@ function ConnectModal({ open, onClose }: { open: boolean; onClose: () => void })
 
   useEffect(() => {
     if (open) {
-      setUrl(k.mode === 'remote' && k.backend ? k.backend.baseUrl : 'http://BambuTagger-Touch.local');
+      setUrl(k.mode === 'remote' && k.backend ? k.backend.baseUrl : 'http://BambuTagger-TagBuddy.local');
     }
   }, [open, k.mode, k.backend]);
 
@@ -150,7 +150,7 @@ function ConnectModal({ open, onClose }: { open: boolean; onClose: () => void })
   return (
     <Modal
       open={open}
-      title="Mit einem Touch verbinden"
+      title="Mit einem TagBuddy verbinden"
       onClose={onClose}
       footer={
         <>
@@ -170,17 +170,17 @@ function ConnectModal({ open, onClose }: { open: boolean; onClose: () => void })
       }
     >
       <p className="card-text">
-        Öffne die Weboberfläche normalerweise direkt vom Touch (<code>http://BambuTagger-Touch.local</code> oder die IP-Adresse). Diese Demo-Oberfläche kann sich aber auch aus dem Browser mit einem Gerät im selben Netzwerk verbinden.
+        Öffne die Weboberfläche normalerweise direkt vom TagBuddy (<code>http://BambuTagger-TagBuddy.local</code> oder die IP-Adresse). Diese Demo-Oberfläche kann sich aber auch aus dem Browser mit einem Gerät im selben Netzwerk verbinden.
       </p>
       <TextField
-        label="Adresse des Touch"
+        label="Adresse des TagBuddy"
         placeholder="http://192.168.1.76"
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') void connect();
         }}
-        hint="Der Touch muss im selben Netzwerk erreichbar sein und die Web-API (CORS) freigeben – ist bei dieser Firmware der Fall."
+        hint="Der TagBuddy muss im selben Netzwerk erreichbar sein und die Web-API (CORS) freigeben – ist bei dieser Firmware der Fall."
         autoComplete="off"
         spellCheck={false}
       />
@@ -226,8 +226,8 @@ export default function App() {
     return (
       <div className="splash">
         <img src={logoUrl} className="splash-logo" alt="BambuTagger Logo" />
-        <div className="splash-title">BambuTagger <span>TOUCH</span></div>
-        <div className="splash-sub">Verbinde mit deinem Touch …</div>
+        <div className="splash-title">BambuTagger <span>TAGBUDDY</span></div>
+        <div className="splash-sub">Verbinde mit deinem TagBuddy …</div>
         <div className="splash-bar"><i /></div>
       </div>
     );
@@ -276,7 +276,7 @@ export default function App() {
             <img src={logoUrl} className="brand-logo" alt="BambuTagger Logo" />
             <span className="brand-copy">
               <span className="brand-name">BambuTagger</span>
-              <span className="brand-sub">TOUCH</span>
+              <span className="brand-sub">TAGBUDDY</span>
             </span>
           </a>
           <ConnectionPill />
@@ -306,7 +306,7 @@ export default function App() {
           <div className="demo-banner is-offline">
             <span className="demo-banner-dot" />
             <span className="demo-banner-text">
-              <strong>Verbindung unterbrochen:</strong> {k.lastError || 'Der Touch antwortet nicht.'} Die Seite verbindet sich automatisch wieder.
+              <strong>Verbindung unterbrochen:</strong> {k.lastError || 'Der TagBuddy antwortet nicht.'} Die Seite verbindet sich automatisch wieder.
             </span>
           </div>
         )}
@@ -323,7 +323,7 @@ export default function App() {
         </div>
 
         <footer className="site-footer">
-          <span>© 2026 BambuTagger · BambuTagger-Touch v{k.status.meta.version}</span>
+          <span>© 2026 BambuTagger · BambuTagger-TagBuddy v{k.status.meta.version}</span>
           <span className="footer-sep">·</span>
           <a href="https://www.bambutagger.de" target="_blank" rel="noreferrer">bambutagger.de</a>
           <span className="footer-sep">·</span>

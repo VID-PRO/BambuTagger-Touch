@@ -8,7 +8,7 @@ export function ConnectionPill() {
   const k = useTouch();
   if (k.mode === 'demo') return <Badge tone="warning" dot>DEMO-MODUS</Badge>;
   if (!k.connected) return <Badge tone="danger" dot>GETRENNT</Badge>;
-  return <Badge tone="accent" dot>{k.mode === 'remote' ? 'REMOTE ONLINE' : 'TOUCH ONLINE'}</Badge>;
+  return <Badge tone="accent" dot>{k.mode === 'remote' ? 'REMOTE ONLINE' : 'TAGBUDDY ONLINE'}</Badge>;
 }
 
 /** Sticky right-hand live status rail (also used in the mobile drawer). */
@@ -60,7 +60,7 @@ export function TouchRail({ compact = false }: { compact?: boolean }) {
         <div className="gw-node is-on">
           <span className="gw-node-icon"><Cpu size={18} /></span>
           <span className="gw-node-copy">
-            <strong>Touch</strong>
+            <strong>TagBuddy</strong>
             <span>{addr}</span>
           </span>
         </div>
@@ -150,8 +150,8 @@ export function TouchRail({ compact = false }: { compact?: boolean }) {
 
       <p className="preview-note">
         {k.mode === 'demo'
-          ? 'Live-Simulation im Browser. Über „Gerät verbinden“ spiegelst du ein echtes Touch.'
-          : 'Spiegelt den Zustand deines BambuTagger-Touch in Echtzeit.'}
+          ? 'Live-Simulation im Browser. Über „Gerät verbinden“ spiegelst du ein echtes TagBuddy.'
+          : 'Spiegelt den Zustand deines BambuTagger-TagBuddy in Echtzeit.'}
       </p>
     </aside>
   );

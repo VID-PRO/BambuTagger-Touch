@@ -2,7 +2,7 @@
   <img src="Logo/klein.png" alt="BambuTagger" width="220">
 </p>
 
-<h1 align="center">BambuTagger-Touch</h1>
+<h1 align="center">BambuTagger-TagBuddy</h1>
 
 <p align="center">
   <strong>RFID-Tags von Bambu-Lab-Filamentspulen lesen, klonen und schreiben</strong><br>
@@ -21,7 +21,7 @@
 [English](README.md) | **Deutsch**
 
 <p align="center">
-  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger-Touch Weboberfläche – Übersicht mit Live-Statusleiste, Speicherkacheln, Details zum zuletzt gelesenen Tag und Schnelllinks" width="760"></a><br>
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger-TagBuddy Weboberfläche – Übersicht mit Live-Statusleiste, Speicherkacheln, Details zum zuletzt gelesenen Tag und Schnelllinks" width="760"></a><br>
   <sub><b>Web-UI · Übersicht</b> — Live-Statusleiste, Speicherkacheln, Details zum zuletzt gelesenen Tag und Schnelllinks (Demo-Modus).</sub>
 </p>
 
@@ -56,7 +56,7 @@
   <tr>
     <td align="center" width="50%">
       <a href="docs/screenshots/ota.png"><img src="docs/screenshots/ota.png" alt="Firmware-Seite mit Geräteinfo, GitHub-Release-Prüfung und Ein-Klick-OTA-Installation" width="380"></a><br>
-      <sub><b>Firmware &amp; Update</b> — GitHub-Release prüfen und Firmware direkt auf dem Touch installieren</sub>
+      <sub><b>Firmware &amp; Update</b> — GitHub-Release prüfen und Firmware direkt auf dem TagBuddy installieren</sub>
     </td>
     <td align="center" width="50%">
       <a href="docs/screenshots/config.png"><img src="docs/screenshots/config.png" alt="Konfigurationsseite mit WLAN-Status, Netzwerkscan, GitHub-Token und Hotspot-Fallback" width="380"></a><br>
@@ -74,25 +74,25 @@ Die Screenshots stammen aus dem eingebauten Demo-Modus (`?demo=1`) der eingebett
 | Kategorie | Details |
 | ---------- | --------- |
 | **RFID** | Bambu-Lab-MIFARE-Classic-1K-Spulentags lesen, klonen und schreiben; TigerTag-, OpenSpool-, OpenTag3D- und SpoolEase-NTAG-Formate lesen; TigerTag- (inklusive **TigerTag+-Katalogsuche** getrennt nach Marke, Typ/Untertyp und Farbe), OpenSpool- und OpenTag3D-Tags mit interaktiver Material-/Farb-/Temperaturauswahl **erstellen**; **1 oder 2 Tags**-Abfrage bei jeder Schreiboption (TigerTag-Twin-Index/Anzahl `0x11`/`0x12`/`0x22`, identische doppelte Schreibvorgänge für OpenSpool/OpenTag3D/MIFARE-Dumps und Klone) |
-| **Etikettendrucker** | Optionaler **Clabel CT221B** über Bluetooth LE (TSPL); nach jedem erfolgreichen Schreiben fragt der Touch, ob ein 40×30-mm-Spulenetikett gedruckt werden soll. Das Etikett wird lokal gerendert (Marke, Material/Typ, Farbfeld + Hex, Temperatur, Gewicht, Durchmesser, Fußzeile) und mit 203 dpi gedruckt; der Drucker wird automatisch gefunden und seine BLE-Adresse im NVS gespeichert |
+| **Etikettendrucker** | Optionaler **Clabel CT221B** über Bluetooth LE (TSPL); nach jedem erfolgreichen Schreiben fragt der TagBuddy, ob ein 40×30-mm-Spulenetikett gedruckt werden soll. Das Etikett wird lokal gerendert (Marke, Material/Typ, Farbfeld + Hex, Temperatur, Gewicht, Durchmesser, Fußzeile) und mit 203 dpi gedruckt; der Drucker wird automatisch gefunden und seine BLE-Adresse im NVS gespeichert |
 | **Magic-Card-Unterstützung** | Gen1A (0x40/0x43-Backdoor), Gen2 (CUID/FUID implizit), Gen3 (APDU), Gen4 (GTU/GDM-CF-Befehl) |
 | **Schlüsselableitung** | HKDF-SHA256 mit Bambu-Lab-Salt — keine fest codierten Schlüssel |
 | **Touch-Oberfläche** | Dunkle 800×480-Oberfläche im SpoolBuddy-Stil: 40-px-Kopfzeile mit Wortmarke, 28-px-Titelleiste, Live-Statusleiste, 48-px-Navigation unten (**Read / Clone / Write / Library / Tool / System**) mit **Read** als Startseite, **Library**-Auswahl für GitHub/BambuMan und **System** inklusive OTA-Update; dunkle Karten, grüne Akzente und FreeSans-Schriften |
-| **Bildschirmschoner** | Inaktivitätsverhalten im SpoolBuddy-Stil: Die Hintergrundbeleuchtung dunkelt nach dem **Dim after**-Timeout auf 20 % ab und schaltet nach **Sleep after** vollständig ab (Standard 5/10 min; in der Web-Oberfläche konfigurierbar, `0` = Nie, im NVS gespeichert). Ein Touch weckt den Bildschirm und wird für diesen Druck geschluckt, damit keine Schaltfläche darunter ausgelöst wird; Tag-Scans und aktive Fortschritts-Neuzeichnungen wecken bzw. halten ihn ebenfalls wach |
+| **Bildschirmschoner** | Inaktivitätsverhalten im SpoolBuddy-Stil: Die Hintergrundbeleuchtung dunkelt nach dem **Dim after**-Timeout auf 20 % ab und schaltet nach **Sleep after** vollständig ab (Standard 5/10 min; in der Web-Oberfläche konfigurierbar, `0` = Nie, im NVS gespeichert). Ein Tippen weckt den Bildschirm und wird für diesen Druck geschluckt, damit keine Schaltfläche darunter ausgelöst wird; Tag-Scans und aktive Fortschritts-Neuzeichnungen wecken bzw. halten ihn ebenfalls wach |
 | **Web-Oberfläche** | Moderne deutsche React/Vite-Oberfläche (Übersicht, Lokale Bibliothek, GitHub-Bibliothek, BambuMan, System, Firmware, Konfiguration), eingebettet als gzip-Assets; Live-Statusleiste, Speicheraufschlüsselung mit Entfernung des Full Download, Demo-Modus (`?demo=1`), responsiv |
-| **GitHub-Browser** | Dump-Dateien direkt auf dem Gerät per Touch durchsuchen und herunterladen |
+| **GitHub-Browser** | Dump-Dateien direkt auf dem Gerät per Fingertipp durchsuchen und herunterladen |
 | **OTA-Updates** | Integriert unter **System** auf dem Display (plus Firmware-Seite in der Web-Oberfläche); prüft GitHub-Releases und flasht mit Live-Fortschrittsbalken |
 | **BambuMan-Katalog** | Browser auf dem Gerät + Websuche; schnelle Katalogsynchronisierung speichert `/BM/catalog.json`, **Full Download** speichert alle ~11k Tags in einem kompakten komprimierten Paket (`/BM/pack.bin` + `/BM/pack.idx`, ~7,3 MB) und extrahiert Dumps bei Bedarf nach `/BM/cache` |
 | **Dateiverwaltung** | `.bin`-Dumps hochladen, FAT-Verzeichnisbaum durchsuchen, Dateien oder alle Benutzer-Dumps auf einmal löschen; interne Ordner `/BM` und `/tigertag` sind ausgeblendet und geschützt; die Web-Oberfläche zeigt eine FAT-Speicheraufschlüsselung und kann das Full-Download-Paket separat entfernen |
-| **WLAN** | Automatischer STA-Modus beim Start; AP-Fallback `BambuTagger-Touch` / `987654321`; Signalstärke-Symbol in der Kopfzeile |
+| **WLAN** | Automatischer STA-Modus beim Start; AP-Fallback `BambuTagger-TagBuddy` / `987654321`; Signalstärke-Symbol in der Kopfzeile |
 | **Serielles Debugging** | Zeitgestempelte Ausgabe; deaktivierbar mit `#define DEBUG_SERIAL 0` |
 
 ---
 
 ## Hardware
 
-![BambuTagger-Touch-Gerät mit 5-Zoll-Touchdisplay](docs/images/display/read.png)
-*BambuTagger-Touch auf dem Guition JC8048W550 (800×480-Touchdisplay + RC522-Leser)*
+![BambuTagger-TagBuddy-Gerät mit 5-Zoll-Touchdisplay](docs/images/display/read.png)
+*BambuTagger-TagBuddy auf dem Guition JC8048W550 (800×480-Touchdisplay + RC522-Leser)*
 
 ### Stückliste
 
@@ -179,7 +179,7 @@ Die Screenshots stammen aus dem eingebauten Demo-Modus (`?demo=1`) der eingebett
 
 ## Touch-Oberfläche
 
-Der 800×480-Touchscreen verwendet dasselbe dunkle Layout im SpoolBuddy-Stil wie BambuTagger-Console: eine 40-px-Kopfzeile mit der BambuTagger-Wortmarke, zentriertem „BambuTagger Touch“-Titel und WLAN-Statussymbol; eine 28-px-Titelleiste mit dem grünen Bildschirmtitel; eine Live-Statusleiste; und eine 48-px-Navigation unten für **Read**, **Clone**, **Write**, **Library**, **Tool** und **System**. **Read** ist die Startseite. Inhalte werden auf `#1A1A1A` mit `#2D2D2D`-Karten, `#3D3D3D`-Rändern, `#00C64D`-Akzenten und FreeSans-Schriften gezeichnet.
+Der 800×480-Touchscreen verwendet dasselbe dunkle Layout im SpoolBuddy-Stil wie BambuTagger-Console: eine 40-px-Kopfzeile mit der BambuTagger-Wortmarke, zentriertem „BambuTagger TagBuddy“-Titel und WLAN-Statussymbol; eine 28-px-Titelleiste mit dem grünen Bildschirmtitel; eine Live-Statusleiste; und eine 48-px-Navigation unten für **Read**, **Clone**, **Write**, **Library**, **Tool** und **System**. **Read** ist die Startseite. Inhalte werden auf `#1A1A1A` mit `#2D2D2D`-Karten, `#3D3D3D`-Rändern, `#00C64D`-Akzenten und FreeSans-Schriften gezeichnet.
 
 ### Navigation
 
@@ -209,47 +209,47 @@ Der Tab **Library** ersetzt den alten Hauptmenüeintrag und öffnet eine Auswahl
 <table>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/images/display/read.png"><img src="docs/images/display/read.png" alt="BambuTagger-Touch Display – Read-Startseite mit Karte 'Place Tag on reader' und sechsteiliger Bottom-Navigation: Read, Clone, Write, Library, Tool, System" width="380"></a><br>
+      <a href="docs/images/display/read.png"><img src="docs/images/display/read.png" alt="BambuTagger-TagBuddy Display – Read-Startseite mit Karte 'Place Tag on reader' und sechsteiliger Bottom-Navigation: Read, Clone, Write, Library, Tool, System" width="380"></a><br>
       <sub><b>Read (Start)</b> &ndash; Startseite wartet auf ein Tag mit sechsteiliger Bottom-Navigation</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/images/display/tag-info.png"><img src="docs/images/display/tag-info.png" alt="BambuTagger-Touch Display – Tag-Info-Bildschirm mit Filamentinfokarte, Farbfeld und Hex-Code" width="380"></a><br>
+      <a href="docs/images/display/tag-info.png"><img src="docs/images/display/tag-info.png" alt="BambuTagger-TagBuddy Display – Tag-Info-Bildschirm mit Filamentinfokarte, Farbfeld und Hex-Code" width="380"></a><br>
       <sub><b>Tag Info</b> &ndash; Filamentdetails, Farbfeld, Hex-Code und Quelle für den zuletzt gelesenen Tag</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/images/display/library.png"><img src="docs/images/display/library.png" alt="BambuTagger-Touch Display – Library-Auswahl mit Karten für GitHub Library und BambuMan Library" width="380"></a><br>
+      <a href="docs/images/display/library.png"><img src="docs/images/display/library.png" alt="BambuTagger-TagBuddy Display – Library-Auswahl mit Karten für GitHub Library und BambuMan Library" width="380"></a><br>
       <sub><b>Library</b> &ndash; zwischen GitHub Library und BambuMan Library wählen</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/images/display/github-library.png"><img src="docs/images/display/github-library.png" alt="BambuTagger-Touch Display – GitHub-Library-Browser mit Repository-Beschriftung, Listeneinträgen und grüner Bildlaufleiste" width="380"></a><br>
+      <a href="docs/images/display/github-library.png"><img src="docs/images/display/github-library.png" alt="BambuTagger-TagBuddy Display – GitHub-Library-Browser mit Repository-Beschriftung, Listeneinträgen und grüner Bildlaufleiste" width="380"></a><br>
       <sub><b>GitHub Library</b> &ndash; GitHub-Repository-Browser auf dem Gerät mit Listeneinträgen und Bildlaufleiste</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/images/display/bambuman-library.png"><img src="docs/images/display/bambuman-library.png" alt="BambuTagger-Touch Display – BambuMan-Katalog mit Schaltflächen Sync Catalog und Full Download sowie Materialliste" width="380"></a><br>
+      <a href="docs/images/display/bambuman-library.png"><img src="docs/images/display/bambuman-library.png" alt="BambuTagger-TagBuddy Display – BambuMan-Katalog mit Schaltflächen Sync Catalog und Full Download sowie Materialliste" width="380"></a><br>
       <sub><b>BambuMan Library</b> &ndash; Katalogsynchronisierungs-Schaltflächen und Hierarchie Material &rarr; Typ &rarr; Farbe &rarr; UID</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/images/display/write-menu.png"><img src="docs/images/display/write-menu.png" alt="BambuTagger-Touch Display – Write-Tag-Menü mit Schaltflächen Write Bambu Tag, Create TigerTag, Create OpenSpool und Create OpenTag3D" width="380"></a><br>
+      <a href="docs/images/display/write-menu.png"><img src="docs/images/display/write-menu.png" alt="BambuTagger-TagBuddy Display – Write-Tag-Menü mit Schaltflächen Write Bambu Tag, Create TigerTag, Create OpenSpool und Create OpenTag3D" width="380"></a><br>
       <sub><b>Write Tag</b> &ndash; Dump-Schreiber und NTAG-Tag-Ersteller (TigerTag, OpenSpool, OpenTag3D)</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/images/display/color-picker.png"><img src="docs/images/display/color-picker.png" alt="BambuTagger-Touch Display – Farbauswahl mit 12 voreingestellten Farbfeldern und grünem Auswahlring" width="380"></a><br>
+      <a href="docs/images/display/color-picker.png"><img src="docs/images/display/color-picker.png" alt="BambuTagger-TagBuddy Display – Farbauswahl mit 12 voreingestellten Farbfeldern und grünem Auswahlring" width="380"></a><br>
       <sub><b>Select Color</b> &ndash; 12 voreingestellte Farbfelder für die NTAG-Tag-Erstellung</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/images/display/write-progress.png"><img src="docs/images/display/write-progress.png" alt="BambuTagger-Touch Display – Schreibfortschrittskarte mit Sektorzähler, grünem Fortschrittsbalken und Prozentwert" width="380"></a><br>
+      <a href="docs/images/display/write-progress.png"><img src="docs/images/display/write-progress.png" alt="BambuTagger-TagBuddy Display – Schreibfortschrittskarte mit Sektorzähler, grünem Fortschrittsbalken und Prozentwert" width="380"></a><br>
       <sub><b>Write Progress</b> &ndash; Sektorzähler, grüner Fortschrittsbalken und Prozentwert beim Schreiben eines Tags</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/images/display/system.png"><img src="docs/images/display/system.png" alt="BambuTagger-Touch Display – Systembildschirm mit Netzwerk- und Gerätekarten, Schaltflächen OTA Update und Delete All Tags sowie System-Statusleiste" width="380"></a><br>
+      <a href="docs/images/display/system.png"><img src="docs/images/display/system.png" alt="BambuTagger-TagBuddy Display – Systembildschirm mit Netzwerk- und Gerätekarten, Schaltflächen OTA Update und Delete All Tags sowie System-Statusleiste" width="380"></a><br>
       <sub><b>System</b> &ndash; Netzwerk- und Gerätekarten, FAT-Nutzung, Tag-Dump-Anzahl, OTA Update und Delete All Tags</sub>
     </td>
     <td align="center" width="50%"></td>
@@ -266,29 +266,29 @@ Beliebigen Tag in die Nähe des RC522 halten. Der Sketch erkennt den Kartentyp a
 
 #### Clone Tag
 
-Liest den Quell-Tag (Bambu MIFARE Classic oder NTAG TigerTag/OpenSpool/OpenTag3D/SpoolEase/roher NTAG) und fragt dann nach **1 oder 2 Zielkarten**. Bei MIFARE Classic: jeder Block wird mit automatischer Magic-Card-Erkennung geschrieben (Gen1A → Gen4 → Gen3 → Gen2 → normale Authentifizierung). Bei NTAG: die Seiten werden direkt auf die Zielkarte kopiert. Bei zwei Zielen bittet der Touch, Tag 1 zu entfernen und Tag 2 aufzulegen; TigerTag-Twin-Klone erhalten das Tag-Index/Anzahl-Nibble, andere NTAG-Payloads werden unverändert kopiert. Nach einem erfolgreichen Klon folgt die Etikettenabfrage.
+Liest den Quell-Tag (Bambu MIFARE Classic oder NTAG TigerTag/OpenSpool/OpenTag3D/SpoolEase/roher NTAG) und fragt dann nach **1 oder 2 Zielkarten**. Bei MIFARE Classic: jeder Block wird mit automatischer Magic-Card-Erkennung geschrieben (Gen1A → Gen4 → Gen3 → Gen2 → normale Authentifizierung). Bei NTAG: die Seiten werden direkt auf die Zielkarte kopiert. Bei zwei Zielen bittet der TagBuddy, Tag 1 zu entfernen und Tag 2 aufzulegen; TigerTag-Twin-Klone erhalten das Tag-Index/Anzahl-Nibble, andere NTAG-Payloads werden unverändert kopiert. Nach einem erfolgreichen Klon folgt die Etikettenabfrage.
 
 #### Write Tag
 
 Zeigt ein Auswahlmenü mit vier Optionen:
 
-- **Write Bambu Tag** — im FAT-Dateibrowser browsen, einen `.bin`-Dump wählen, **1 Tag** oder **2 Tags** wählen und auf MIFARE-Classic-Karte(n) mit automatischer Magic-Card-Erkennung schreiben. Bei zwei Karten bittet der Touch, Tag 1 zu entfernen, bevor Tag 2 aufgelegt wird; teilweise/fehlgeschlagene Schreibvorgänge melden, ob Tag 1 bereits geschrieben wurde. Über das Web ausgelöste Schreibvorgänge (`/api/writetag`) zeigen dieselbe Abfrage auf dem Touch.
+- **Write Bambu Tag** — im FAT-Dateibrowser browsen, einen `.bin`-Dump wählen, **1 Tag** oder **2 Tags** wählen und auf MIFARE-Classic-Karte(n) mit automatischer Magic-Card-Erkennung schreiben. Bei zwei Karten bittet der TagBuddy, Tag 1 zu entfernen, bevor Tag 2 aufgelegt wird; teilweise/fehlgeschlagene Schreibvorgänge melden, ob Tag 1 bereits geschrieben wurde. Über das Web ausgelöste Schreibvorgänge (`/api/writetag`) zeigen dieselbe Abfrage auf dem TagBuddy.
 - **Create TigerTag** — **Catalog (TigerTag+)** wählen, um den offiziellen TigerTag+-Produktkatalog mit getrennten Filtern für **Brand**, **Type/Subtype** und **Color** zu durchsuchen (z. B. `Bambu Lab` / `PLA Basic` / `Red`); Markennamen werden in die Katalog-Marken-ID aufgelöst, Typ/Untertyp passt auf Material- und Aspektnamen (einschließlich gängiger Aliase wie `Carbon` → `CF`) und Farbe passt auf Farbnamen sowie die 12 Farbfamilien (schwarz, weiß, grau, rot, orange, gelb, grün, blau, lila, rosa, braun, multi). Das Auswählen eines Produkts schreibt dessen offizielle Produkt-ID und RFID-Daten. Oder **Custom (self select)** wählen: Material (117 unterstützt), Farbe (12 Voreinstellungen) und Düsentemperatur (8 Bereiche) auswählen; nach der Auswahl **1 Tag** oder **2 Tags (Twin)** wählen. Einzelne Tags erhalten Index/Anzahl `0x11`; Twin-Tags teilen sich dieselben Daten und werden mit `0x12` (Tag 1 von 2) und `0x22` (Tag 2 von 2) im Tag-Index/Anzahl-Nibble geschrieben.
 - **Create OpenSpool** — derselbe interaktive Picker plus die **1 Tag / 2 Tags**-Abfrage; schreibt das OpenSpool-NDEF-JSON-Format auf ein oder zwei NTAG-Karten (die NDEF-Payload wird unverändert auf beide geschrieben).
 - **Create OpenTag3D** — derselbe interaktive Picker plus die **1 Tag / 2 Tags**-Abfrage; schreibt das [OpenTag3D](https://opentag3d.info)-NDEF-Speicherlayout auf ein oder zwei NTAG-Karten.
 
-Wenn zwei NTAG-Tags gewählt sind, schreibt der Touch Tag 1, bittet dann, Tag 1 zu entfernen und Tag 2 aufzulegen, bevor der zweite Schreibvorgang abgeschlossen wird.
+Wenn zwei NTAG-Tags gewählt sind, schreibt der TagBuddy Tag 1, bittet dann, Tag 1 zu entfernen und Tag 2 aufzulegen, bevor der zweite Schreibvorgang abgeschlossen wird.
 
 #### Etikettendrucker (Clabel CT221B)
 
-Nach jedem erfolgreichen Schreibvorgang (TigerTag, OpenSpool, OpenTag3D, Write Bambu Tag oder Clone Tag) fragt der Touch **„Print label on the Clabel printer?“** mit den Schaltflächen **Print Label** und **No**. Auf **Print Label** rendert er lokal ein 40×30-mm-Etikett (320×240 Punkte bei 203 dpi) und druckt es per TSPL über Bluetooth LE an einen Clabel CT221B:
+Nach jedem erfolgreichen Schreibvorgang (TigerTag, OpenSpool, OpenTag3D, Write Bambu Tag oder Clone Tag) fragt der TagBuddy **„Print label on the Clabel printer?“** mit den Schaltflächen **Print Label** und **No**. Auf **Print Label** rendert er lokal ein 40×30-mm-Etikett (320×240 Punkte bei 203 dpi) und druckt es per TSPL über Bluetooth LE an einen Clabel CT221B:
 
 - Marke, Material-/Produkttitel und Untertyp
 - Farbfeld plus Hex-Wert
 - Düsentemperaturbereich (oder `n/a`, wenn unbekannt), Gewicht und Durchmesser
 - Fußzeile mit Quelle und Tag-UID (z. B. `TigerTag A1B2C3D4`)
 
-Der erste Druck findet den Drucker über seinen BLE-Namen/Service (`CT221B`, `Clabel`, herstellerspezifischer Transparent-UART-Service) und merkt sich seine Adresse im NVS. Wird kein Drucker gefunden oder schlägt der Druck fehl, zeigt der Touch den Grund an (`Printer not found`, `Send failed`, `No paper`, `Cover open`, `Printer error`) und kehrt zu Read zurück. Auf dem Touch ist keine Druckerkonfiguration erforderlich.
+Der erste Druck findet den Drucker über seinen BLE-Namen/Service (`CT221B`, `Clabel`, herstellerspezifischer Transparent-UART-Service) und merkt sich seine Adresse im NVS. Wird kein Drucker gefunden oder schlägt der Druck fehl, zeigt der TagBuddy den Grund an (`Printer not found`, `Send failed`, `No paper`, `Cover open`, `Printer error`) und kehrt zu Read zurück. Auf dem TagBuddy ist keine Druckerkonfiguration erforderlich.
 
 #### Library
 
@@ -309,7 +309,7 @@ Zeigt den Systemstatus: WLAN-Modus, SSID, IP, freier Heap, FAT-Nutzung und Anzah
 
 ## Web-Oberfläche
 
-`http://BambuTagger-Touch.local` oder die auf dem Display angezeigte IP-Adresse öffnen. Die eingebettete Web-Oberfläche ist eine deutsche React/Vite-Single-Page-App, die als gzip-Assets aus dem Flash ausgeliefert wird, mit einer Live-Statusleiste rechts. Hängen Sie `?demo=1` an die URL an, um die Browser-Demo ohne Gerät zu öffnen; im Hotspot-Modus (AP-Fallback) ist die Oberfläche unter `http://192.168.4.1` erreichbar. Die Browser-Demo kann sich auch über **Gerät verbinden** mit einem echten Touch im selben Netzwerk verbinden.
+`http://BambuTagger-TagBuddy.local` oder die auf dem Display angezeigte IP-Adresse öffnen. Die eingebettete Web-Oberfläche ist eine deutsche React/Vite-Single-Page-App, die als gzip-Assets aus dem Flash ausgeliefert wird, mit einer Live-Statusleiste rechts. Hängen Sie `?demo=1` an die URL an, um die Browser-Demo ohne Gerät zu öffnen; im Hotspot-Modus (AP-Fallback) ist die Oberfläche unter `http://192.168.4.1` erreichbar. Die Browser-Demo kann sich auch über **Gerät verbinden** mit einem echten TagBuddy im selben Netzwerk verbinden.
 
 | Seite | Beschreibung |
 | ------ | ------------- |
@@ -340,7 +340,7 @@ Die alten Tabs **Local Library / GitHub Library / BambuMan Library / System / OT
 | `GET` | `/api/files?dir=<path>` | FAT-Verzeichnisauflistung (interne Ordner `/BM` und `/tigertag` sind ausgeblendet) |
 | `POST` | `/api/delete` | `{"name":"…"}` — FAT-Datei oder leeres Verzeichnis löschen |
 | `POST` | `/api/deleteall` | Alle Benutzer-Dump-Dateien und leeren Verzeichnisse löschen (interne `/BM`- und `/tigertag`-Daten bleiben erhalten) |
-| `POST` | `/api/writetag` | `{"path":"…"}` — Dump laden und Tag-Schreibvorgang starten (der Touch zeigt die 1/2-Tag-Abfrage, dann das Kartenschreiben und die Etikettenabfrage); `/api/status` `appState` abfragen, bis er `DUMP_WRITE` verlässt |
+| `POST` | `/api/writetag` | `{"path":"…"}` — Dump laden und Tag-Schreibvorgang starten (der TagBuddy zeigt die 1/2-Tag-Abfrage, dann das Kartenschreiben und die Etikettenabfrage); `/api/status` `appState` abfragen, bis er `DUMP_WRITE` verlässt |
 | `POST` | `/api/upload` | `multipart/form-data` (Feld `file`) — eine `.bin` hochladen |
 | `GET` | `/api/token` | `{"tokenSet":true\|false}` — nur Token-Zustand (der Token wird niemals zurückgegeben) |
 | `POST` | `/api/token` | `{"token":"…"}` — GitHub-API-Token im NVS speichern oder löschen |
@@ -414,11 +414,11 @@ pio run -e JC8048W550 -t monitor
 
 ### Arduino IDE
 
-PlatformIO ist der unterstützte Build-Weg, weil die eingebettete Web-Oberfläche aus `src/web_assets.cpp` kompiliert wird. Für einen Arduino-IDE-Build das **ESP32-Board-Paket 2.0.x** verwenden (passend zu `espressif32@6.8.0`), `LovyanGFX`, `makerspaceleiden/rfid`, `ArduinoJson` 7.x und `NimBLE-Arduino` 1.4.x installieren, den Inhalt von `src/` in einen Sketch-Ordner namens `BambuTagger_Touch` kopieren, `main.cpp` in `BambuTagger_Touch.ino` umbenennen, **ESP32S3 Dev Module** mit 16 MB Flash (OPI) und OPI PSRAM auswählen und das Partitionsschema aus `partitions.csv` übernehmen.
+PlatformIO ist der unterstützte Build-Weg, weil die eingebettete Web-Oberfläche aus `src/web_assets.cpp` kompiliert wird. Für einen Arduino-IDE-Build das **ESP32-Board-Paket 2.0.x** verwenden (passend zu `espressif32@6.8.0`), `LovyanGFX`, `makerspaceleiden/rfid`, `ArduinoJson` 7.x und `NimBLE-Arduino` 1.4.x installieren, den Inhalt von `src/` in einen Sketch-Ordner namens `BambuTagger_TagBuddy` kopieren, `main.cpp` in `BambuTagger_TagBuddy.ino` umbenennen, **ESP32S3 Dev Module** mit 16 MB Flash (OPI) und OPI PSRAM auswählen und das Partitionsschema aus `partitions.csv` übernehmen.
 
 ### GitHub Actions
 
-Einen `v*`-Tag pushen (oder **Build & Release** manuell im Actions-Tab starten), um den Workflow in `.github/workflows/release.yml` auszulösen. Er baut die React/Vite-Weboberfläche (`npm ci`, `npm run build`), bettet die gzip-Assets ein (`scripts/embed_web.py`), kompiliert die Firmware (`pio run -e JC8048W550`) und erstellt `firmware.bin`, `bootloader.bin`, `partitions.bin` sowie das zusammengeführte Factory-Image `BambuTagger-Touch_merged.bin` (bei `0x0` flashen) als Workflow-Artefakte. Bei Versions-Tags werden dieselben Dateien an das GitHub-Release angehängt; `firmware.bin` ist das Asset, das der OTA-Updater auf dem Gerät verwendet.
+Einen `v*`-Tag pushen (oder **Build & Release** manuell im Actions-Tab starten), um den Workflow in `.github/workflows/release.yml` auszulösen. Er baut die React/Vite-Weboberfläche (`npm ci`, `npm run build`), bettet die gzip-Assets ein (`scripts/embed_web.py`), kompiliert die Firmware (`pio run -e JC8048W550`) und erstellt `firmware.bin`, `bootloader.bin`, `partitions.bin` sowie das zusammengeführte Factory-Image `BambuTagger-TagBuddy_merged.bin` (bei `0x0` flashen) als Workflow-Artefakte. Bei Versions-Tags werden dieselben Dateien an das GitHub-Release angehängt; `firmware.bin` ist das Asset, das der OTA-Updater auf dem Gerät verwendet.
 
 ---
 

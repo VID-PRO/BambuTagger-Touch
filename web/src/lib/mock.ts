@@ -90,8 +90,8 @@ export class MockBackend implements Backend {
     wifi: {
       ssid: 'Demo-WLAN',
       passSet: true,
-      hostname: 'BambuTagger-Touch',
-      apSsid: 'BambuTagger-Touch',
+      hostname: 'BambuTagger-TagBuddy',
+      apSsid: 'BambuTagger-TagBuddy',
       apIp: '192.168.4.1',
     },
     github: { tokenSet: true },
@@ -172,7 +172,7 @@ export class MockBackend implements Backend {
     const heapTotal = 327680;
     const heapFree = Math.max(100000, 152000 - ((uptimeSec % 60) * 90));
     const meta: DeviceInfo = {
-      name: 'BambuTagger-Touch',
+      name: 'BambuTagger-TagBuddy',
       version: this.version,
       build: 'Demo-Simulation',
       chip: 'ESP32-S3 rev 0 (Demo)',

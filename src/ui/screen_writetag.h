@@ -1158,7 +1158,7 @@ static int catalogSearchProducts(const char* brand, const char* type, const char
     http.setTimeout(20000);
     if (!http.begin(client, "https://api.tigertag.io/api:tigertag/product/get/all")) return -1;
     http.addHeader("Content-Type", "application/json");
-    http.addHeader("User-Agent", "BambuTagger-Touch/1.0");
+    http.addHeader("User-Agent", "BambuTagger-TagBuddy/1.0");
     int code = http.POST((uint8_t*)payload, strlen(payload));
     if (code == 429) { http.end(); return -2; }
     if (code != HTTP_CODE_OK) { http.end(); return -1; }

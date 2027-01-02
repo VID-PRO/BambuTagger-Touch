@@ -6,7 +6,7 @@ release built from tag v2.0.2 reports version 2.0.2 in /api/meta, the GitHub
 OTA check and the web UI instead of a hard-coded constant.
 
 Resolution order:
-  1. environment TOUCH_VERSION / FIRMWARE_VERSION / BUILD_VERSION (release workflow)
+  1. environment TAGBUDDY_VERSION / FIRMWARE_VERSION / BUILD_VERSION (release workflow)
   2. tag refs in GITHUB_REF / GITHUB_REF_NAME (GitHub Actions)
   3. exact git tag on HEAD, else nearest tag + "-dev"
   4. fallback "0.0.0-dev"
@@ -18,7 +18,8 @@ import re
 import subprocess
 from pathlib import Path
 
-SEMVER = re.compile(r"^[vV]?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)$")
+# Version format: major.minor.patch; minor and patch are always single digits (0-9).
+SEMVER = re.compile(r"^[vV]?(\d+\.[0-9](?:\.[0-9])?(?:[-+][0-9A-Za-z.-]+)?)$")
 
 try:
     Import("env")  # noqa: F821  (provided by PlatformIO/SCons)
@@ -45,28 +46,32 @@ def _git(*args: str) -> str:
         return ""
 
 
+def _version_or_fail(raw: str) -> str:
+    v = clean(raw)
+    if not v:
+        raise SystemExit(
+            f"[version] invalid version '{raw}': minor and patch must be single digits (expected vMAJOR.MINOR.PATCH)"
+        )
+    return v
+
+
 def detect() -> str:
-    for name in ("TOUCH_VERSION", "FIRMWARE_VERSION", "BUILD_VERSION"):
-        v = clean(os.environ.get(name))
-        if v:
-            return v
+    for name in ("TAGBUDDY_VERSION", "FIRMWARE_VERSION", "BUILD_VERSION"):
+        raw = os.environ.get(name, "").strip()
+        if raw:
+            return _version_or_fail(raw)
     for name in ("GITHUB_REF", "GITHUB_REF_NAME"):
         ref = os.environ.get(name, "")
         if ref.startswith("refs/tags/"):
-            ref = ref[len("refs/tags/"):]
-        v = clean(ref)
-        if v:
-            return v
+            return _version_or_fail(ref[len("refs/tags/"):])
+        if name == "GITHUB_REF_NAME" and re.match(r"^[vV]?\d", ref):
+            return _version_or_fail(ref)
     exact = _git("describe", "--tags", "--exact-match").splitlines()
     if exact:
-        v = clean(exact[0])
-        if v:
-            return v
+        return _version_or_fail(exact[0])
     nearest = _git("describe", "--tags", "--abbrev=0").splitlines()
     if nearest:
-        v = clean(nearest[0])
-        if v:
-            return v + "-dev"
+        return _version_or_fail(nearest[0]) + "-dev"
     return "0.0.0-dev"
 
 

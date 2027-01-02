@@ -1,9 +1,9 @@
 {
-  "name": "bambutagger-touch-web",
+  "name": "bambutagger-tagbuddy-web",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Web configuration, library manager and live status UI for BambuTagger-Touch",
+  "description": "Web configuration, library manager and live status UI for BambuTagger-TagBuddy",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

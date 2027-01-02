@@ -112,7 +112,7 @@ export function GithubPage() {
 
       {!staConnected && (
         <Callout tone="warning" title="Keine WLAN-Verbindung">
-          Für die GitHub-Bibliothek muss der Touch mit einem WLAN verbunden sein. Wechsle unter{' '}
+          Für die GitHub-Bibliothek muss der TagBuddy mit einem WLAN verbunden sein. Wechsle unter{' '}
           <a className="inline-link" href="#/config">
             Konfiguration
           </a>{' '}

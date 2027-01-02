@@ -62,7 +62,7 @@ export function SystemPage() {
             Aktuell. Transparent. <span className="accent">Immer erreichbar.</span>
           </>
         }
-        lead="Geräteinfo, Speicherbelegung und aktueller Zustand des Touch im Überblick – inklusive des zuletzt gelesenen RFID-Tags."
+        lead="Geräteinfo, Speicherbelegung und aktueller Zustand des TagBuddy im Überblick – inklusive des zuletzt gelesenen RFID-Tags."
       />
 
       {s.appState !== 'MAIN_MENU' && (
@@ -75,7 +75,7 @@ export function SystemPage() {
         <Card eyebrow="SYSTEM" title="Gerät &amp; Version" action={<Badge tone="accent">v{m.version}</Badge>}>
           <div className="meta-grid">
             <MetaRow label="Gerät" value={m.name} />
-            <MetaRow label="Firmware" value={`BambuTagger-Touch ${m.version}`} />
+            <MetaRow label="Firmware" value={`BambuTagger-TagBuddy ${m.version}`} />
             <MetaRow label="Build" value={m.build} mono />
             <MetaRow label="Prozessor" value={m.chip} />
             <MetaRow label="MAC-Adresse" value={m.mac} mono />
@@ -193,7 +193,7 @@ export function SystemPage() {
 
       <Modal
         open={rebootOpen}
-        title="Touch neu starten?"
+        title="TagBuddy neu starten?"
         onClose={() => !rebootBusy && setRebootOpen(false)}
         footer={
           <>
@@ -206,7 +206,7 @@ export function SystemPage() {
           </>
         }
       >
-        <p>Das Touch ist für einige Sekunden nicht erreichbar. Danach verbindet es sich automatisch wieder mit dem WLAN.</p>
+        <p>Das TagBuddy ist für einige Sekunden nicht erreichbar. Danach verbindet es sich automatisch wieder mit dem WLAN.</p>
         <p className="muted small">Gespeicherte WLAN-Daten, GitHub-Token und Tag-Dumps bleiben erhalten.</p>
       </Modal>
     </>

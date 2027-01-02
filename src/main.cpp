@@ -1,6 +1,6 @@
 /*
  * ==================================================================
- *  BambuTagger-Touch — Guition JC8048W550 + RC522 + Touchscreen
+ *  BambuTagger-TagBuddy — Guition JC8048W550 + RC522 + Touchscreen
  * ==================================================================
  *  Read, clone and write Bambu Lab filament spool RFID tags.
  *  Dump library:  https://github.com/queengooborg/Bambu-Lab-RFID-Library
@@ -2589,7 +2589,7 @@ static void drawStatusBar() {
   lcd.setFont(&fonts::FreeSansBold12pt7b);
   lcd.setTextDatum(MC_DATUM);
   lcd.setTextColor(COL_TEXT, COL_BAR);
-  lcd.drawString("BambuTagger Touch", LCD_WIDTH / 2, 20);
+  lcd.drawString("BambuTagger TagBuddy", LCD_WIDTH / 2, 20);
   drawWiFiIcon(LCD_WIDTH - 36, 21);
 }
 

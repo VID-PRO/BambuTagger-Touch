@@ -194,7 +194,7 @@ export function TouchProvider({ children }: { children: React.ReactNode }) {
       }
       const meta = await probeDevice(cleaned, 2500);
       if (!meta) {
-        toast(`Kein Touch unter ${cleaned} erreichbar.`, 'error');
+        toast(`Kein TagBuddy unter ${cleaned} erreichbar.`, 'error');
         return false;
       }
       try {

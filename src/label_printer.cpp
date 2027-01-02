@@ -403,7 +403,7 @@ bool labelPrintClabel(char* err, size_t errCap, unsigned long* elapsedMs) {
   // Static scan callback state lives in scanForClabel; nothing else here.
 
   LBL_LOG("print start: heap=%u info=%s/%s", (unsigned)ESP.getFreeHeap(), info.brand, info.title);
-  NimBLEDevice::init("BambuTagger-Touch");
+  NimBLEDevice::init("BambuTagger-TagBuddy");
   LBL_LOG("BLE init ok: heap=%u", (unsigned)ESP.getFreeHeap());
   NimBLEDevice::setPower(ESP_PWR_LVL_P3);
 

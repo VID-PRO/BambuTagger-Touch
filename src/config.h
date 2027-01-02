@@ -9,7 +9,7 @@
  */
 
 // ── Version info ──────────────────────────────────────────────
-#define APP_NAME    "BambuTagger-Touch"
+#define APP_NAME    "BambuTagger-TagBuddy"
 
 // ── Debug ─────────────────────────────────────────────────────
 //  Set DEBUG_SERIAL to 0 to strip all Serial debug output from
@@ -19,8 +19,8 @@
 #endif
 
 // ── WiFi Access Point (fallback when no WiFi configured) ──────
-#define AP_SSID "BambuTagger-Touch"
-#define HOSTNAME "bambutagger-touch"   // mDNS: http://bambutagger-touch.local/
+#define AP_SSID "BambuTagger-TagBuddy"
+#define HOSTNAME "bambutagger-tagbuddy"   // mDNS: http://bambutagger-tagbuddy.local/
 #define AP_PASS "987654321"
 
 // ── OTA / Firmware updates ────────────────────────────────────
@@ -34,7 +34,7 @@
 #ifndef FIRMWARE_VERSION
 #define FIRMWARE_VERSION "0.0.0-dev"
 #endif
-#define OTA_REPO         "VID-PRO/BambuTagger-Touch"
+#define OTA_REPO         "VID-PRO/BambuTagger-TagBuddy"
 
 // ── GitHub dump source (queengooborg/Bambu-Lab-RFID-Library) ──
 #define GITHUB_API_HOST "api.github.com"

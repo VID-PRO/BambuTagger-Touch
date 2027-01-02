@@ -76,7 +76,7 @@ export function OverviewPage() {
 
       {!n.staConnected && n.apActive && (
         <Callout tone="info" title="Hotspot-Modus aktiv">
-          Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid || 'BambuTagger-Touch'}</strong> (Passwort <code>bambu1234</code>) und öffne <code>http://{n.apIp || '192.168.4.1'}</code>. Unter{' '}
+          Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid || 'BambuTagger-TagBuddy'}</strong> (Passwort <code>bambu1234</code>) und öffne <code>http://{n.apIp || '192.168.4.1'}</code>. Unter{' '}
           <a className="inline-link" href="#/config">
             Konfiguration <ArrowRight size={13} />
           </a>{' '}
@@ -87,8 +87,8 @@ export function OverviewPage() {
       <Card className="hero-status">
         <div className="hero-status-top">
           <div>
-            <div className="eyebrow">TOUCH</div>
-            <h2 className="hero-name">BambuTagger-Touch</h2>
+            <div className="eyebrow">TAGBUDDY</div>
+            <h2 className="hero-name">BambuTagger-TagBuddy</h2>
             <div className="muted small">
               v{m.version} · {n.hostname}.local
             </div>
@@ -112,7 +112,7 @@ export function OverviewPage() {
             Öffne die Weboberfläche unter <code>http://{n.apIp || '192.168.4.1'}</code> und trage auf der Konfigurationsseite dein 2,4-GHz-WLAN ein.
           </Callout>
         ) : (
-          <Callout tone="success" title="Touch ist bereit">
+          <Callout tone="success" title="TagBuddy ist bereit">
             {st.dumpCount > 0
               ? `${st.dumpCount} eigene Tag-Dumps liegen im FAT-Speicher.${fullInstalled ? ` Zusätzlich sind ${fullTags.toLocaleString('de-DE')} Tags im Full Download offline verfügbar.` : ''}`
               : fullInstalled
@@ -185,7 +185,7 @@ export function OverviewPage() {
       <Card
         eyebrow="SCHNELLZUGRIFF"
         title="Bibliotheken & Einstellungen"
-        subtitle="Alle Funktionen des Touch sind auch bequem über den Browser erreichbar."
+        subtitle="Alle Funktionen des TagBuddy sind auch bequem über den Browser erreichbar."
       >
         <p className="card-text">
           Verwalte lokale Tag-Dumps auf dem FAT-Speicher, durchsuche die GitHub- und BambuMan-Bibliotheken, prüfe den Gerätezustand oder aktualisiere die Firmware direkt aus GitHub.

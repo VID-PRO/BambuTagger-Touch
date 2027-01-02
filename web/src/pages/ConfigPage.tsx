@@ -49,7 +49,7 @@ export function ConfigPage() {
 
   const n = s.network;
   const tokenSet = s.githubTokenSet || cfg.github.tokenSet;
-  const hostname = n.hostname || cfg.wifi.hostname || 'BambuTagger-Touch';
+  const hostname = n.hostname || cfg.wifi.hostname || 'BambuTagger-TagBuddy';
   const ssidError = touched && !ssid.trim() ? 'Bitte einen WLAN-Namen (SSID) angeben.' : undefined;
   const canSaveWifi = Boolean(ssid.trim() && !savingWifi);
 
@@ -161,7 +161,7 @@ export function ConfigPage() {
             Verbunden. <span className="accent">Und bereit für Updates.</span>
           </>
         }
-        lead="Verwalte die WLAN-Verbindung des Touch und hinterlege optional einen GitHub-Token für höhere API-Limits beim Durchsuchen der Bibliotheken und bei Firmware-Updates."
+        lead="Verwalte die WLAN-Verbindung des TagBuddy und hinterlege optional einen GitHub-Token für höhere API-Limits beim Durchsuchen der Bibliotheken und bei Firmware-Updates."
       />
 
       <Card
@@ -213,8 +213,8 @@ export function ConfigPage() {
           <MetaRow label="GitHub-Token" value={tokenSet ? 'Gesetzt' : 'Nicht gesetzt'} />
         </div>
         {!n.staConnected && n.apActive && (
-          <Callout tone="info" title="So erreichst du den Touch im Hotspot-Modus">
-            Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid || cfg.wifi.apSsid || 'BambuTagger-Touch'}</strong> (Passwort <code>987654321</code>) und öffne <code>http://{n.apIp || '192.168.4.1'}</code> im Browser.
+          <Callout tone="info" title="So erreichst du den TagBuddy im Hotspot-Modus">
+            Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid || cfg.wifi.apSsid || 'BambuTagger-TagBuddy'}</strong> (Passwort <code>987654321</code>) und öffne <code>http://{n.apIp || '192.168.4.1'}</code> im Browser.
           </Callout>
         )}
       </Card>
@@ -223,7 +223,7 @@ export function ConfigPage() {
         <Card
           eyebrow="ANZEIGE &amp; SCREENSAVER"
           title="Display schonen"
-          subtitle="Wie beim SpoolBuddy dimmt der Touch das Backlight nach Inaktivität und schaltet es später ganz ab. Tippen weckt ihn wieder."
+          subtitle="Wie beim SpoolBuddy dimmt der TagBuddy das Backlight nach Inaktivität und schaltet es später ganz ab. Tippen weckt ihn wieder."
         >
           <div className="form-grid">
             <label className="field">
@@ -257,7 +257,7 @@ export function ConfigPage() {
             </Callout>
           )}
           <Callout tone="info" title="So arbeitet der Screensaver">
-            Nach <strong>Dimmen nach</strong> wird das Display auf 20 % abgedunkelt, nach <strong>Schlafen nach</strong> schaltet die Hintergrundbeleuchtung komplett ab. Ein Tippen weckt den Touch; der erste Tipp wird nur zum Aufwecken verwendet. Tag-Scans und laufende Schreib-/Update-Fortschritte wecken ihn ebenfalls.
+            Nach <strong>Dimmen nach</strong> wird das Display auf 20 % abgedunkelt, nach <strong>Schlafen nach</strong> schaltet die Hintergrundbeleuchtung komplett ab. Ein Tippen weckt den TagBuddy; der erste Tipp wird nur zum Aufwecken verwendet. Tag-Scans und laufende Schreib-/Update-Fortschritte wecken ihn ebenfalls.
           </Callout>
         </Card>
 
@@ -338,7 +338,7 @@ export function ConfigPage() {
             </Callout>
           )}
           <Callout tone="info" title="Neue Adresse nach dem Verbinden">
-            Wenn sich der Touch mit einem anderen WLAN verbindet, kann sich seine IP-Adresse ändern. Danach erreichst du ihn unter{' '}
+            Wenn sich der TagBuddy mit einem anderen WLAN verbindet, kann sich seine IP-Adresse ändern. Danach erreichst du ihn unter{' '}
             <code>http://{hostname}.local</code> oder der im Router angezeigten IP-Adresse.
           </Callout>
         </Card>
@@ -394,18 +394,18 @@ export function ConfigPage() {
             </Callout>
           )}
           <div className="inline-flex gap-sm muted small">
-            <ShieldCheck size={14} /> Der Token bleibt ausschließlich auf deinem Touch gespeichert.
+            <ShieldCheck size={14} /> Der Token bleibt ausschließlich auf deinem TagBuddy gespeichert.
           </div>
         </Card>
 
         <Card
           eyebrow="HOTSPOT"
           title="Fallback-Access-Point"
-          subtitle="Ohne erreichbares WLAN öffnet der Touch beim Start einen eigenen Hotspot."
+          subtitle="Ohne erreichbares WLAN öffnet der TagBuddy beim Start einen eigenen Hotspot."
           action={<Badge tone={n.apActive ? 'accent' : 'neutral'} dot>{n.apActive ? 'Aktiv' : 'Inaktiv'}</Badge>}
         >
           <div className="meta-grid">
-            <MetaRow label="Hotspot-Name (SSID)" value={n.apSsid || cfg.wifi.apSsid || 'BambuTagger-Touch'} mono />
+            <MetaRow label="Hotspot-Name (SSID)" value={n.apSsid || cfg.wifi.apSsid || 'BambuTagger-TagBuddy'} mono />
             <MetaRow label="Verschlüsselung" value="WPA2 (Passwort 987654321)" />
             <MetaRow label="Adresse" value="http://192.168.4.1" mono />
             <MetaRow label="Hostname" value={`${hostname}.local`} mono />
@@ -414,11 +414,11 @@ export function ConfigPage() {
           <div className="ap-preview">
             <Router size={16} />
             <span>
-              Hotspot: <strong>{n.apSsid || cfg.wifi.apSsid || 'BambuTagger-Touch'}</strong> · Passwort <code>987654321</code> · IP <code>192.168.4.1</code> · {n.apActive ? 'aktuell aktiv' : 'als Fallback verfügbar'}
+              Hotspot: <strong>{n.apSsid || cfg.wifi.apSsid || 'BambuTagger-TagBuddy'}</strong> · Passwort <code>987654321</code> · IP <code>192.168.4.1</code> · {n.apActive ? 'aktuell aktiv' : 'als Fallback verfügbar'}
             </span>
           </div>
           <div className="inline-flex gap-sm muted small">
-            {n.apActive ? <WifiOff size={14} /> : <Wifi size={14} />} Tipp: Bei Gastnetzwerken muss die Geräte-Kommunikation erlaubt sein, damit der Touch GitHub und bambuman.ee erreicht.
+            {n.apActive ? <WifiOff size={14} /> : <Wifi size={14} />} Tipp: Bei Gastnetzwerken muss die Geräte-Kommunikation erlaubt sein, damit der TagBuddy GitHub und bambuman.ee erreicht.
           </div>
         </Card>
       </div>

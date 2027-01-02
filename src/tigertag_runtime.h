@@ -9,7 +9,7 @@
 // result is cached in flash and used until the next update; when offline the
 // embedded tables and any previously cached tables keep working.
 //
-// Shares one implementation between BambuTagger-Touch and BambuTagger-AMS-C.
+// Shares one implementation between BambuTagger-TagBuddy and BambuTagger-TrayBuddy.
 
 #include <Arduino.h>
 #include <FS.h>
