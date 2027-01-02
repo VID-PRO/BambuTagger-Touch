@@ -21,8 +21,8 @@
 [English](README.md) | **Deutsch**
 
 <p align="center">
-  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger-TagBuddy Weboberfläche – Übersicht mit Live-Statusleiste, Speicherkacheln, Details zum zuletzt gelesenen Tag und Schnelllinks" width="760"></a><br>
-  <sub><b>Web-UI · Übersicht</b> — Live-Statusleiste, Speicherkacheln, Details zum zuletzt gelesenen Tag und Schnelllinks (Demo-Modus).</sub>
+  <a href="docs/screenshots/mockup.png"><img src="docs/screenshots/mockup.png" alt="BambuTagger-TagBuddy Mockup: 5-Zoll-Touchgerät mit Display und Read-Tag-Ansicht" width="760"></a><br>
+  <sub><b>Mockup</b> — TagBuddy auf dem Guition JC8048W550 mit 5-Zoll-Touchdisplay.</sub>
 </p>
 
 > [!NOTE]
