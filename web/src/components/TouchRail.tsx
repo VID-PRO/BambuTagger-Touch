@@ -17,7 +17,7 @@ export function TouchRail({ compact = false }: { compact?: boolean }) {
   const s = k.status;
   if (!s) {
     return (
-      <aside className={`preview-card card ${compact ? 'is-compact' : ''}`} aria-label="Touch-Status">
+      <aside className={`preview-card card ${compact ? 'is-compact' : ''}`} aria-label="TagBuddy-Status">
         <div className="preview-placeholder">
           <Spinner size={26} />
         </div>
@@ -35,11 +35,11 @@ export function TouchRail({ compact = false }: { compact?: boolean }) {
   const ramPct = m.heapTotal > 0 ? Math.round((m.heapFree / m.heapTotal) * 100) : 0;
 
   return (
-    <aside className={`preview-card card ${compact ? 'is-compact' : ''}`} aria-label="Touch-Status">
+    <aside className={`preview-card card ${compact ? 'is-compact' : ''}`} aria-label="TagBuddy-Status">
       <header className="preview-head">
         <div>
           <div className="preview-kicker">LIVE-STATUS</div>
-          <div className="preview-title">{compact ? 'Status' : 'Touch-Status'}</div>
+          <div className="preview-title">{compact ? 'Status' : 'TagBuddy-Status'}</div>
         </div>
         <ConnectionPill />
       </header>
