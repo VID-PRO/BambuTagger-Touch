@@ -58,7 +58,7 @@ def _version_or_fail(raw: str) -> str:
 def detect() -> str:
     for name in ("TAGBUDDY_VERSION", "FIRMWARE_VERSION", "BUILD_VERSION"):
         raw = os.environ.get(name, "").strip()
-        if raw:
+        if raw and re.match(r"^[vV]?\d", raw):
             return _version_or_fail(raw)
     for name in ("GITHUB_REF", "GITHUB_REF_NAME"):
         ref = os.environ.get(name, "")
